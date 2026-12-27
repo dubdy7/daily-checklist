@@ -18,13 +18,13 @@ test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewport
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
   test.skip(process.env.GITHUB_EVENT_NAME==='pull_request','Draft code is not published to GitHub Pages yet.');
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.5.1');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.6.0');},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.5.1');
+  await expect(page.locator('.app-version')).toHaveText('1.6.0');
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
@@ -98,7 +98,7 @@ test('weekly streak screen fits narrow viewports and respects reduced motion',as
  expect(await page.locator('.flame-shape').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
 });
 
-test('settings opens from the top right without changing the selected tab',async({page})=>{await ready(page);await nav(page,'연속');await expect(page.locator('.bottom-nav [data-tab]')).toHaveCount(3);await expect(page.locator('.bottom-nav')).not.toContainText('설정');await page.getByRole('button',{name:'설정',exact:true}).click();await expect(page.getByRole('dialog',{name:'설정',exact:true})).toBeVisible();await expect(page.locator('#settings-dialog')).toContainText('백업');await expect(page.locator('[data-tab="streak"]')).toHaveAttribute('aria-current','page');await page.getByRole('button',{name:'설정 닫기',exact:true}).click();await expect(page.locator('#settings-dialog')).not.toBeVisible();await expect(page.getByRole('heading',{name:'연속',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'설정',exact:true})).toBeFocused();await page.getByRole('button',{name:'설정',exact:true}).click();await page.keyboard.press('Escape');await expect(page.locator('#settings-dialog')).not.toBeVisible();});
+test('settings opens from the top right without changing the selected tab',async({page})=>{await ready(page);await nav(page,'연속');await expect(page.locator('.bottom-nav [data-tab]')).toHaveCount(4);await expect(page.locator('.bottom-nav')).not.toContainText('설정');await page.getByRole('button',{name:'설정',exact:true}).click();await expect(page.getByRole('dialog',{name:'설정',exact:true})).toBeVisible();await expect(page.locator('#settings-dialog')).toContainText('백업');await expect(page.locator('[data-tab="streak"]')).toHaveAttribute('aria-current','page');await page.getByRole('button',{name:'설정 닫기',exact:true}).click();await expect(page.locator('#settings-dialog')).not.toBeVisible();await expect(page.getByRole('heading',{name:'연속',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'설정',exact:true})).toBeFocused();await page.getByRole('button',{name:'설정',exact:true}).click();await page.keyboard.press('Escape');await expect(page.locator('#settings-dialog')).not.toBeVisible();});
 
 async function mockPush(page,permission='granted'){
  const key=Buffer.concat([Buffer.from([4]),Buffer.alloc(64,1)]).toString('base64url'),requests=[];
@@ -127,4 +127,48 @@ test('push enrollment, completion sync, test send and disabling work without exp
 });
 test('denied notification permission shows recovery instructions without pretending to enable push',async({page})=>{
  const requests=await mockPush(page,'denied');await ready(page);await nav(page,'설정');await expect(page.locator('.push-section')).toContainText('알림을 허용해 주세요.');await expect(page.getByRole('button',{name:'알림 켜기',exact:true})).toHaveCount(0);expect(requests.some(r=>r.operation==='register')).toBe(false);
+});
+
+test('period plan excludes dates, tracks progress, and shares completion with today',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});await ready(page);await nav(page,'계획');
+ await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
+ await page.locator('[name="plan-title"]').fill('수학 계획');await page.locator('[name="plan-start"]').fill('2026-12-25');await page.locator('[name="plan-end"]').fill('2026-12-29');
+ await page.getByRole('radio',{name:'보라',exact:true}).check();
+ await page.getByRole('button',{name:'2026-12-26 포함됨',exact:true}).click();
+ await expect(page.locator('#plan-date-summary')).toHaveText('4일 진행 · 1일 제외');
+ await page.getByRole('button',{name:'계획 저장',exact:true}).click();
+ await expect(page.locator('#plan-dialog')).not.toBeVisible();
+ await expect(page.locator('.plan-detail h1')).toHaveText('수학 계획');
+ await expect(page.getByRole('button',{name:'2026-12-26 제외',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'2026-12-28 예정',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'2026-12-25 미완료',exact:true}).click();
+ await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','25');
+ await page.getByRole('button',{name:'2026-12-27 오늘 할 일',exact:true}).click();
+ await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','50');
+ await nav(page,'오늘');await expect(page.getByRole('button',{name:'수학 계획',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'수학 계획',exact:true}).click();await nav(page,'계획');
+ await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','25');
+ await page.getByRole('button',{name:'‹ 계획 목록',exact:true}).click();
+ await expect(page.locator('.plan-card')).toContainText('25%');
+ await page.reload();await nav(page,'계획');await expect(page.locator('.plan-card')).toContainText('25%');
+ await expect(page.locator('.plan-card')).toHaveCSS('--plan-color','#7c3aed');
+});
+
+test('daily plans use Korean labels, support no end date, backup, edit, and offline use',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});await ready(page);await nav(page,'계획');
+ await page.getByRole('button',{name:'일일 0',exact:true}).click();await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
+ await page.locator('[name="plan-title"]').fill('매일 독서');await expect(page.locator('[name="plan-kind"]')).toHaveValue('daily');await expect(page.locator('#plan-end-label')).not.toBeVisible();
+ await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('.plan-period')).toContainText('일일');
+ await page.getByRole('button',{name:'2026-12-27 오늘 할 일',exact:true}).click();await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','100');
+ await page.getByRole('button',{name:'수정',exact:true}).click();await page.locator('[name="plan-title"]').fill('매일 책 읽기');await page.getByRole('button',{name:'계획 저장',exact:true}).click();
+ await nav(page,'설정');const downloading=page.waitForEvent('download');await page.getByRole('button',{name:'내보내기',exact:true}).click();const bytes=await fs.readFile(await (await downloading).path());const backup=JSON.parse(bytes.toString());expect(backup.data.tasks[0].versions.at(-1).plan.kind).toBe('daily');
+ await nav(page,'계획');await expect(page.locator('#main')).not.toContainText('Daily');
+ await page.evaluate(()=>navigator.serviceWorker.ready);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);await context.setOffline(true);await page.reload();await nav(page,'계획');await page.getByRole('button',{name:'일일 1',exact:true}).click();await expect(page.locator('.plan-card')).toContainText('매일 책 읽기');await context.setOffline(false);
+});
+
+test('plan editor rejects an empty schedule and fits narrow screens',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});await page.setViewportSize({width:320,height:740});await ready(page);await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
+ await page.locator('[name="plan-title"]').fill('<img src=x onerror=alert(1)>');await page.locator('[name="plan-end"]').fill('2026-12-27');await page.getByRole('button',{name:'2026-12-27 포함됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('#plan-form-error')).toContainText('하루 이상');
+ expect(await page.locator('#plan-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ await page.getByRole('button',{name:'2026-12-27 제외됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('.plan-detail h1')).toHaveText('<img src=x onerror=alert(1)>');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

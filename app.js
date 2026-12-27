@@ -1,6 +1,7 @@
 import {WEEK,dayKey,parseDay,validDay,shiftDay,freshState,versionAt,itemsFor,revise,repeatLabel,readBackup,makeBackup,streakFor,reminderFor,weekFor} from './core.js';
 import {openStore,loadState,changeState} from './storage.js';
 import {PushClient} from './push-client.js';
+import {createPlans} from './plans-ui.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state=freshState(),selected=dayKey(),today=dayKey(),tab='today',month=selected.slice(0,7),busy=false,registration,offlineReady=false,backupCandidate=null;
@@ -8,8 +9,9 @@ let lastReminderAt=0,lastReminderDay='';
 let channel;try{channel=new BroadcastChannel('haru-daily-checklist');}catch{}
 const main=$('#main'),form=$('#task-form'),dialog=$('#task-dialog'),settingsDialog=$('#settings-dialog'),settingsContent=$('#settings-content');
 const pushClient=new PushClient({getState:()=>state,onChange:()=>{if(settingsDialog.open)renderSettings();},message:toast});
+const plans=createPlans({main,getState:()=>state,mutate,toast,toggle:toggleRecord});
 const fullDate=key=>new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(parseDay(key));
-function toast(message){const host=$('#confirm-dialog').open?$('#confirm-dialog'):dialog.open?dialog:settingsDialog.open?settingsDialog:document.body;host.append($('#toast'));$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200);}
+function toast(message){const host=$('#confirm-dialog').open?$('#confirm-dialog'):document.querySelector('#plan-dialog[open]')|| (dialog.open?dialog:settingsDialog.open?settingsDialog:document.body);host.append($('#toast'));$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200);}
 function report(error){console.error(error);toast(error.name==='QuotaExceededError'?'저장 공간이 부족합니다. 백업 후 기기 공간을 확보해 주세요.':'저장하지 못했습니다. '+(error.message||'다시 시도해 주세요.'));}
 async function mutate(fn){if(busy)return false;busy=true;try{state=await changeState(fn);channel?.postMessage('changed');render();pushClient.scheduleSync();return true;}catch(e){report(e);return false;}finally{busy=false;}}
 function heading(title){return `<div class="page-heading"><h1>${title}</h1></div>`;}
@@ -17,7 +19,7 @@ function dateBar(){return `<div class="date-bar"><button class="icon-button" dat
 function render(){
  
  for(const button of document.querySelectorAll('[data-tab]')){if(button.dataset.tab===tab)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
- if(tab==='today')renderToday();else if(tab==='streak')renderStreak();else renderHistory();
+ if(tab==='today')renderToday();else if(tab==='streak')renderStreak();else if(tab==='plans')plans.render();else renderHistory();
  if(settingsDialog.open)renderSettings();
 }
 function renderToday(){
@@ -27,7 +29,7 @@ function renderToday(){
  main.innerHTML=`<div class="page-heading"><h1>${selected===today?'오늘':'할 일'}</h1>${!isPast?'<button class="button primary" data-action="add"><span aria-hidden="true">＋</span> 할 일 추가</button>':''}</div>`+dateBar()+
  (items.length?`<section class="completion" aria-label="완료 현황"><span>${done} / ${items.length} 완료</span><div class="progress-track" role="progressbar" aria-label="완료율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div></section>`:'')+
  (selected===today&&reminder.due?`<p class="reminder" role="status">오늘 할 일 ${reminder.pending}개가 남았습니다.</p>`:'')+
- `<div class="task-list">${items.length?items.map(t=>`<article class="task-row ${t.done?'done':''}"><button class="check-button" data-action="toggle" data-id="${esc(t.id)}" aria-label="${esc(t.title)}" aria-pressed="${t.done}" ${isFuture?'disabled':''}><span aria-hidden="true">✓</span></button><div class="task-info"><div class="task-title">${esc(t.title)}</div>${t.repeat!=='daily'?`<div class="task-meta">${esc(repeatLabel(t))}</div>`:''}</div>${!isPast?`<button class="edit-button" data-action="edit" data-id="${esc(t.id)}" aria-label="${esc(t.title)} 수정">···</button>`:''}</article>`).join(''):'<div class="empty">할 일이 없습니다.</div>'}</div>`;
+ `<div class="task-list">${items.length?items.map(t=>`<article class="task-row ${t.done?'done':''} ${t.plan?'planned-task':''}" ${t.plan?`style="--plan-color:${t.plan.color}"`:""}><button class="check-button" data-action="toggle" data-id="${esc(t.id)}" aria-label="${esc(t.title)}" aria-pressed="${t.done}" ${isFuture?'disabled':''}><span aria-hidden="true">✓</span></button><div class="task-info"><div class="task-title">${esc(t.title)}</div>${t.plan||t.repeat!=='daily'?`<div class="task-meta">${esc(repeatLabel(t))}</div>`:''}</div>${!isPast?`<button class="edit-button" data-action="edit" data-id="${esc(t.id)}" aria-label="${esc(t.title)} 수정">···</button>`:''}</article>`).join(''):'<div class="empty">할 일이 없습니다.</div>'}</div>`;
 }
 function renderStreak(){
  const streak=streakFor(state,today),week=weekFor(state,today);
@@ -59,7 +61,7 @@ function renderSettings(){
  settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.5.1</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.6.0</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -73,15 +75,19 @@ function downloadBackup(data,prefix='haru-backup') {const blob=new Blob([makeBac
 async function exportBackup(){try{const current=await loadState();downloadBackup(current);await mutate(s=>{s.lastBackup=new Date().toISOString();});toast('백업 파일을 내보냈어요. 파일 저장을 확인해 주세요.');}catch(e){report(e);}}
 async function archive(id){const task=state.tasks.find(t=>t.id===id);if(!task)return;const v=versionAt(task,today);if(!v)return;if(!await confirmAction('보관할까요?','오늘부터 숨깁니다. 지난 기록은 유지됩니다.','보관하기'))return;
  const ok=await mutate(s=>{const t=s.tasks.find(t=>t.id===id);const latest=versionAt(t,today);revise(t,{...latest,from:today,active:false});});if(ok){dialog.close();toast('보관했습니다.');}}
-async function applyUpdate(){if(busy||dialog.open||$('#confirm-dialog').open){toast('열린 창을 닫고 다시 시도해 주세요.');return;}registration?.waiting?.postMessage({type:'APPLY_UPDATE'});}
+async function applyUpdate(){if(busy||dialog.open||plans.hasOpenDialog()||$('#confirm-dialog').open){toast('열린 창을 닫고 다시 시도해 주세요.');return;}registration?.waiting?.postMessage({type:'APPLY_UPDATE'});}
+async function toggleRecord(id,key){
+ if(key>today)return;
+ const wasComplete=streakFor(state,today).completedToday;
+ const saved=await mutate(s=>{const item=itemsFor(s,key).find(t=>t.id===id);if(!item)return;const marks=s.records[key]||{};if(marks[id])delete marks[id];else marks[id]={title:item.title,category:item.category};if(Object.keys(marks).length)s.records[key]=marks;else delete s.records[key];});
+ const current=streakFor(state,today);if(saved&&key===today&&!wasComplete&&current.completedToday)toast(`연속 ${current.count}일 성공`);
+}
 async function action(name,id){
  if(name==='push-enable')return pushClient.enable($('#push-code')?.value);
  if(name==='push-test')return pushClient.test();
  if(name==='push-disable')return pushClient.disable();
- if(name==='add')return openTask();if(name==='edit')return openTask(id);if(name==='archive')return archive(id);
- if(name==='toggle'){
-  if(selected>today)return;const key=selected;const wasComplete=streakFor(state,today).completedToday;const saved=await mutate(s=>{const item=itemsFor(s,key).find(t=>t.id===id);if(!item)return;const marks=s.records[key]||{};if(marks[id])delete marks[id];else marks[id]={title:item.title,category:item.category};if(Object.keys(marks).length)s.records[key]=marks;else delete s.records[key];});const current=streakFor(state,today);if(saved&&key===today&&!wasComplete&&current.completedToday)toast(`연속 ${current.count}일 성공`);return;
- }
+ if(name==='add')return openTask();if(name==='edit'){const task=state.tasks.find(t=>t.id===id);if(task&&versionAt(task,today)?.plan){tab='plans';render();return plans.open(id);}return openTask(id);}if(name==='archive')return archive(id);
+ if(name==='toggle')return toggleRecord(id,selected);
  if(name==='restore'){await mutate(s=>{const t=s.tasks.find(t=>t.id===id);if(!t)return;const v=versionAt(t,today)||t.versions.at(-1);revise(t,{...v,from:today,active:true,date:v.repeat==='once'?today:v.date});});return;}
  if(name==='prev-day'||name==='next-day'){const next=shiftDay(selected,name==='prev-day'?-1:1);if(validDay(next)){selected=next;render();}return;}
  if(name==='go-today'){selected=today;render();return;}
@@ -97,6 +103,7 @@ async function action(name,id){
  }
 }
 function onContentClick(e){
+ if(plans.click(e))return;
  const streakDay=e.target.closest('[data-streak-day]');if(streakDay){selected=streakDay.dataset.streakDay;tab='today';render();return;}
  const day=e.target.closest('[data-day]');if(day){selected=day.dataset.day;render();return;}
  const button=e.target.closest('[data-action]');if(button)Promise.resolve(action(button.dataset.action,button.dataset.id)).catch(report);
@@ -121,10 +128,10 @@ form.addEventListener('submit',async e=>{
  if(ok){dialog.close();toast(id?'수정했습니다.':'추가했습니다.');}
 });
 channel?.addEventListener('message',async()=>{try{state=await loadState();render();}catch(e){report(e);}});
-function checkDate(){const next=dayKey();if(next!==today){if(selected===today)selected=next;today=next;render();}}
+function checkDate(){const next=dayKey();if(next!==today){if(selected===today)selected=next;today=next;render();pushClient.scheduleSync();}}
 function checkReminder(){
  checkDate();
- if(tab!=='today'||selected!==today||document.visibilityState!=='visible'||dialog.open||settingsDialog.open||$('#confirm-dialog').open)return;
+ if(tab!=='today'||selected!==today||document.visibilityState!=='visible'||dialog.open||plans.hasOpenDialog()||settingsDialog.open||$('#confirm-dialog').open)return;
  const reminder=reminderFor(state),now=Date.now();
  // Quiet in-app reminders only: at most once per 30 minutes while visible.
  if(reminder.due&&(lastReminderDay!==today||now-lastReminderAt>=30*60*1000)){
@@ -139,7 +146,7 @@ async function setupWorker(){
  if(!('serviceWorker' in navigator))return;
  try{registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});refreshOfflineStatus();registration.addEventListener('updatefound',()=>{const worker=registration.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed'){refreshOfflineStatus();if(navigator.serviceWorker.controller)toast('새 버전이 준비됐어요. 설정에서 적용할 수 있어요.');}});});if(registration.waiting&&settingsDialog.open)renderSettings();}catch(e){console.warn('Offline setup:',e);if(settingsDialog.open)renderSettings();}
 }
-navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='OPEN_TODAY'&&!dialog.open&&!$('#confirm-dialog').open){if(settingsDialog.open)settingsDialog.close();selected=today;tab='today';render();}});
+navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='OPEN_TODAY'&&!dialog.open&&!plans.hasOpenDialog()&&!$('#confirm-dialog').open){if(settingsDialog.open)settingsDialog.close();selected=today;tab='today';render();}});
 let hadController=!!navigator.serviceWorker?.controller;
 navigator.serviceWorker?.addEventListener('controllerchange',()=>{if(hadController)location.reload();else{hadController=true;refreshOfflineStatus();}});
 window.addEventListener('online',()=>{if(settingsDialog.open)renderSettings();pushClient.scheduleSync();});window.addEventListener('offline',()=>{if(settingsDialog.open)renderSettings();});
