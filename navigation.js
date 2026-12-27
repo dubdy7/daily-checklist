@@ -8,6 +8,11 @@ export function createNavigation({read,restore,host=window}){
  write(true,entries[0]);
  function backTarget(){for(let n=index-1;n>=0;n--)if(!equal(entries[n],read()))return n;return -1;}
  function back(){const target=backTarget();if(target<0||pending)return false;pending=true;host.history.go(target-index);return true;}
+ function backTo(matches){
+  if(pending)return false;
+  for(let n=index-1;n>=0;n--)if(matches(entries[n])){pending=true;host.history.go(n-index);return true;}
+  return false;
+ }
  function sync(){
   if(applying||pending)return;
   const snapshot=structuredClone(read()),previous=entries[index];
@@ -50,5 +55,5 @@ export function createNavigation({read,restore,host=window}){
   if(point&&isBackSwipe(point.clientX-start.x,point.clientY-start.y))back();
  },{passive:true});
  host.document.addEventListener('touchcancel',()=>{touch=null;},{passive:true});
- return {sync,back};
+ return {sync,back,backTo};
 }

@@ -211,7 +211,7 @@ test('home-screen edge swipe returns to previous screen and cancels editors safe
  await ready(page);await nav(page,'계획');
  const swipe=async(x,y,dx,dy)=>page.evaluate(({x,y,dx,dy})=>{
   const target=document.querySelector('#main');
-  const emit=(type,cx,cy)=>{const point=new Touch({identifier:1,target,clientX:cx,clientY:cy});target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[point],changedTouches:[point]}));};
+  const emit=(type,cx,cy)=>{const point={identifier:1,clientX:cx,clientY:cy},event=new Event(type,{bubbles:true,cancelable:true});Object.defineProperties(event,{touches:{value:type==='touchend'?[]:[point]},changedTouches:{value:[point]}});target.dispatchEvent(event);};
   emit('touchstart',x,y);emit('touchmove',x+dx,y+dy);emit('touchend',x+dx,y+dy);
  },{x,y,dx,dy});
  await swipe(120,200,110,0);await expect(page.getByRole('heading',{name:'계획',exact:true})).toBeVisible();

@@ -12,7 +12,7 @@ let lastReminderAt=0,lastReminderDay='';
 let channel;try{channel=new BroadcastChannel('haru-daily-checklist');}catch{}
 const main=$('#main'),form=$('#task-form'),dialog=$('#task-dialog'),settingsDialog=$('#settings-dialog'),settingsContent=$('#settings-content');
 const pushClient=new PushClient({getState:()=>state,onChange:()=>{if(settingsDialog.open)renderSettings();},message:toast});
-const plans=createPlans({main,getState:()=>state,mutate,toast,toggle:toggleRecord,onNavigate:()=>navigation?.sync(),onBack:()=>navigation?.back()});
+const plans=createPlans({main,getState:()=>state,mutate,toast,toggle:toggleRecord,onNavigate:()=>navigation?.sync(),onBack:()=>navigation?.backTo(view=>view.tab==='plans'&&!view.plans.detailId&&!view.dialogs.length)});
 const fullDate=key=>new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(parseDay(key));
 function toast(message){const host=$('#confirm-dialog').open?$('#confirm-dialog'):document.querySelector('#plan-dialog[open]')|| (dialog.open?dialog:settingsDialog.open?settingsDialog:document.body);host.append($('#toast'));$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200);}
 function report(error){console.error(error);toast(error.name==='QuotaExceededError'?'저장 공간이 부족합니다. 백업 후 기기 공간을 확보해 주세요.':'저장하지 못했습니다. '+(error.message||'다시 시도해 주세요.'));}
@@ -65,7 +65,7 @@ function renderSettings(){
  settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.7.1</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.7.2</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
