@@ -147,6 +147,8 @@ test('period plan excludes dates, tracks progress, and shares completion with to
  await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','50');
  await nav(page,'오늘');await expect(page.getByRole('button',{name:'수학 계획',exact:true})).toHaveAttribute('aria-pressed','true');
  await page.getByRole('button',{name:'수학 계획',exact:true}).click();await nav(page,'계획');
+ await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','25');
+ await page.getByRole('button',{name:'‹ 계획 목록',exact:true}).click();
  await expect(page.locator('.plan-card')).toContainText('25%');
  await page.reload();await nav(page,'계획');await expect(page.locator('.plan-card')).toContainText('25%');
  await expect(page.locator('.plan-card')).toHaveCSS('--plan-color','#7c3aed');
