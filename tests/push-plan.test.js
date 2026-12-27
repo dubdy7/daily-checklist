@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {freshState} from '../core.js';
+import {notificationPlan,pushMessage} from '../push-plan.js';
+const day='2026-12-27';
+const task=(id,repeat,extra={})=>({id,versions:[{from:day,active:true,title:'기기에만 남을 개인 할 일',category:'daily',repeat,days:[],date:null,...extra}]});
+test('notification plan sends schedule and completion without task names or identifiers',()=>{const state=freshState();state.tasks=[task('secret-id','weekdays'),task('another-id','custom',{days:[0,3]}),task('third','once',{date:'2027-01-02'})];const plan=notificationPlan(state,day);assert.deepEqual(plan.plan,{days:[0,1,2,3,4,5],dates:['2027-01-02']});assert.equal(plan.complete,false);assert.ok(!JSON.stringify(plan).includes('기기에만'));assert.ok(!JSON.stringify(plan).includes('secret-id'));});
+test('archived and past one-off tasks are excluded from the outgoing schedule',()=>{const state=freshState();state.tasks=[task('archived','daily',{active:false}),task('past','once',{date:'2026-12-26'})];assert.deepEqual(notificationPlan(state,day).plan,{days:[],dates:[]});});
+test('completion is reported for today and does not suppress future days',()=>{const state=freshState();state.tasks=[task('one','daily')];state.records[day]={one:{title:'기기에만 남을 개인 할 일',category:'daily'}};assert.equal(notificationPlan(state,day).complete,true);assert.equal(notificationPlan(state,'2026-12-28').complete,false);});
+test('a delayed push uses current local completion instead of an incorrect nag',()=>{const state=freshState();state.tasks=[task('one','daily')];assert.equal(pushMessage(state,{type:'reminder'},day),'오늘 할 일 1개가 남았습니다.');state.records[day]={one:{title:'기기에만 남을 개인 할 일',category:'daily'}};assert.equal(pushMessage(state,{type:'reminder'},day),'오늘 할 일을 모두 완료했습니다.');assert.equal(pushMessage(state,{type:'test'},day),'테스트 알림입니다.');});
