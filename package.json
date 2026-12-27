@@ -1,1 +1,1 @@
-{"name":"haru-daily-checklist","version":"1.1.0","private":true,"type":"module","scripts":{"test":"node --test tests/core.test.js","serve":"python3 -m http.server 4173 --bind 127.0.0.1"}}
+{"name":"haru-daily-checklist","version":"1.2.0","private":true,"type":"module","scripts":{"test":"node --test tests/core.test.js","serve":"python3 -m http.server 4173 --bind 127.0.0.1"}}

@@ -17,13 +17,13 @@ test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewport
 
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.1.0');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.2.0');},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.1.0');
+  await expect(page.locator('.app-version')).toHaveText('1.2.0');
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
@@ -34,3 +34,39 @@ test('published GitHub Pages app starts, saves, and reloads offline',async({page
 });
 
 test('minimal blue and white interface has the correct name',async({page})=>{await ready(page);await expect(page).toHaveTitle('체크리스트');await expect(page.locator('.brand')).toHaveText('체크리스트');await expect(page.locator('.filters,.hero-plant,.eyebrow,.gentle-note,.private-label')).toHaveCount(0);expect(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 255, 255)');expect(await page.locator('#main .button.primary').evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(37, 99, 235)');await page.getByRole('button',{name:'할 일 추가',exact:true}).click();await expect(page.locator('select[name="category"]')).toHaveCount(0);await expect(page.locator('input[name="title"]')).toHaveAttribute('placeholder','할 일 입력');});
+
+test('daily streak increases once after all tasks are complete and survives reload',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});
+ await ready(page);await add(page,'독서');await add(page,'운동');
+ await expect(page.locator('.streak')).toHaveText('연속 0일');
+ await page.getByRole('button',{name:'독서',exact:true}).click();
+ await expect(page.locator('.streak')).toHaveText('연속 0일');
+ await page.getByRole('button',{name:'운동',exact:true}).click();
+ await expect(page.locator('.streak')).toHaveText('연속 1일');
+ await expect(page.locator('.today-complete')).toHaveText('오늘 완료');
+ await page.reload();await expect(page.locator('.streak')).toHaveText('연속 1일');
+ await page.getByRole('button',{name:'운동',exact:true}).click();
+ await expect(page.locator('.streak')).toHaveText('연속 0일');
+});
+test('evening reminder appears at 18 and disappears when done',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T08:59:00Z')});
+ await ready(page);await add(page,'저녁 운동');await expect(page.locator('.reminder')).toHaveCount(0);
+ await page.clock.fastForward(60000);
+ await expect(page.locator('.reminder')).toHaveText('오늘 할 일 1개가 남았습니다.');
+ await expect(page.locator('#toast')).toContainText('오늘 할 일 1개가 남았습니다.');
+ await page.clock.fastForward(5000);await expect(page.locator('#toast')).not.toHaveClass('show');
+ await page.clock.fastForward(5000);await expect(page.locator('#toast')).not.toHaveClass('show');
+ await page.getByRole('button',{name:'저녁 운동',exact:true}).click();
+ await expect(page.locator('.reminder')).toHaveCount(0);
+ await expect(page.locator('.streak')).toHaveText('연속 1일');
+});
+test('daily streak remains tomorrow but breaks after an unfinished day ends',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});
+ await ready(page);await add(page,'매일 할 일');await page.getByRole('button',{name:'매일 할 일',exact:true}).click();
+ await expect(page.locator('.streak')).toHaveText('연속 1일');
+ await page.clock.fastForward(24*60*60*1000);
+ await expect(page.locator('.streak')).toHaveText('연속 1일');
+ await expect(page.getByRole('button',{name:'매일 할 일',exact:true})).toHaveAttribute('aria-pressed','false');
+ await page.clock.fastForward(24*60*60*1000);
+ await expect(page.locator('.streak')).toHaveText('연속 0일');
+});

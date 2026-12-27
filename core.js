@@ -39,3 +39,23 @@ export function validateState(input) {
 }
 export function readBackup(text) { let value;try{value=JSON.parse(text);}catch{throw new Error('JSON 백업 파일을 읽을 수 없습니다.');} if(!value||value.app!=='haru-checklist'||value.format!==1)throw new Error('하루에서 내보낸 백업 파일을 선택해 주세요.');return validateState(value.data); }
 export function makeBackup(state) { return JSON.stringify({app:'haru-checklist',format:1,exportedAt:new Date().toISOString(),data:state},null,2); }
+
+// Count completed scheduled days. An unfinished today stays open until midnight;
+// days with no scheduled tasks are rest days and neither add nor break a streak.
+export function streakFor(state,today=dayKey()) {
+ const items=itemsFor(state,today),pending=items.filter(item=>!item.done).length;
+ const completedToday=items.length>0&&pending===0;
+ const first=state.tasks.reduce((earliest,task)=>task.versions[0].from<earliest?task.versions[0].from:earliest,today);
+ let count=0;
+ for(let key=completedToday?today:shiftDay(today,-1);key>=first;key=shiftDay(key,-1)) {
+  const dayItems=itemsFor(state,key);
+  if(!dayItems.length)continue;
+  if(dayItems.some(item=>!item.done))break;
+  count++;
+ }
+ return {count,completedToday,pending,total:items.length};
+}
+export function reminderFor(state,date=new Date()) {
+ const items=itemsFor(state,dayKey(date)),pending=items.filter(item=>!item.done).length;
+ return {pending,total:items.length,due:date.getHours()>=18&&pending>0};
+}
