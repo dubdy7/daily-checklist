@@ -96,7 +96,7 @@ npm run serve
 저장소 Settings → Pages → Deploy from a branch → `main` / `/ (root)` → Save.
 
 1. 소스를 수정하고 테스트합니다.
-2. **배포 파일이 바뀌면 `sw.js`의 VERSION 값을 반드시 올립니다.**
+2. **배포 파일이 바뀌면 `tools/sw-template.js`의 VERSION 값을 올린 뒤 `node tools/build-worker.mjs`를 실행합니다.** 기존 설치와의 업데이트 호환성을 위해 서비스 워커는 classic 형식을 유지합니다.
 3. `main` 브랜치에 커밋합니다.
 4. GitHub의 Pages 배포가 완료된 뒤 앱의 설정에서 업데이트를 확인합니다.
 5. ‘새 버전 적용’를 누르면 새 버전으로 다시 열립니다. IndexedDB 기록은 캐시와 분리되어 유지됩니다.
