@@ -17,13 +17,13 @@ test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewport
 
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.2.0');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.3.0');},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.2.0');
+  await expect(page.locator('.app-version')).toHaveText('1.3.0');
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
@@ -38,15 +38,15 @@ test('minimal blue and white interface has the correct name',async({page})=>{awa
 test('daily streak increases once after all tasks are complete and survives reload',async({page})=>{
  await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});
  await ready(page);await add(page,'독서');await add(page,'운동');
- await expect(page.locator('.streak')).toHaveText('연속 0일');
- await page.getByRole('button',{name:'독서',exact:true}).click();
- await expect(page.locator('.streak')).toHaveText('연속 0일');
- await page.getByRole('button',{name:'운동',exact:true}).click();
- await expect(page.locator('.streak')).toHaveText('연속 1일');
+ await nav(page,'연속');await expect(page.locator('.streak-count')).toHaveText('0');
+ await nav(page,'오늘');await page.getByRole('button',{name:'독서',exact:true}).click();
+ await nav(page,'연속');await expect(page.locator('.streak-count')).toHaveText('0');
+ await nav(page,'오늘');await page.getByRole('button',{name:'운동',exact:true}).click();
+ await nav(page,'연속');await expect(page.locator('.streak-count')).toHaveText('1');
  await expect(page.locator('.today-complete')).toHaveText('오늘 완료');
- await page.reload();await expect(page.locator('.streak')).toHaveText('연속 1일');
- await page.getByRole('button',{name:'운동',exact:true}).click();
- await expect(page.locator('.streak')).toHaveText('연속 0일');
+ await page.reload();await nav(page,'연속');await expect(page.locator('.streak-count')).toHaveText('1');
+ await nav(page,'오늘');await page.getByRole('button',{name:'운동',exact:true}).click();
+ await nav(page,'연속');await expect(page.locator('.streak-count')).toHaveText('0');
 });
 test('evening reminder appears at 18 and disappears when done',async({page})=>{
  await page.clock.install({time:new Date('2026-12-27T08:59:00Z')});
@@ -58,15 +58,39 @@ test('evening reminder appears at 18 and disappears when done',async({page})=>{
  await page.clock.fastForward(5000);await expect(page.locator('#toast')).not.toHaveClass('show');
  await page.getByRole('button',{name:'저녁 운동',exact:true}).click();
  await expect(page.locator('.reminder')).toHaveCount(0);
- await expect(page.locator('.streak')).toHaveText('연속 1일');
+ await nav(page,'연속');await expect(page.locator('.streak-count')).toHaveText('1');
 });
 test('daily streak remains tomorrow but breaks after an unfinished day ends',async({page})=>{
  await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});
  await ready(page);await add(page,'매일 할 일');await page.getByRole('button',{name:'매일 할 일',exact:true}).click();
- await expect(page.locator('.streak')).toHaveText('연속 1일');
+ await nav(page,'연속');await expect(page.locator('.streak-count')).toHaveText('1');
  await page.clock.fastForward(24*60*60*1000);
- await expect(page.locator('.streak')).toHaveText('연속 1일');
- await expect(page.getByRole('button',{name:'매일 할 일',exact:true})).toHaveAttribute('aria-pressed','false');
- await page.clock.fastForward(24*60*60*1000);
- await expect(page.locator('.streak')).toHaveText('연속 0일');
+ await expect(page.locator('.streak-count')).toHaveText('1');
+ await nav(page,'오늘');await expect(page.getByRole('button',{name:'매일 할 일',exact:true})).toHaveAttribute('aria-pressed','false');
+ await nav(page,'연속');await page.clock.fastForward(24*60*60*1000);
+ await expect(page.locator('.streak-count')).toHaveText('0');
+});
+test('streak tab has a blue flame and seven automatic weekday circles',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});
+ await ready(page);await add(page,'일요일 할 일');await page.getByRole('button',{name:'일요일 할 일',exact:true}).click();
+ await nav(page,'연속');await expect(page.locator('[data-tab="streak"]')).toHaveAttribute('aria-current','page');
+ await expect(page.locator('.flame.active svg')).toBeVisible();
+ await expect(page.locator('.week-day')).toHaveCount(7);
+ await expect(page.locator('.week-label')).toHaveText(['월','화','수','목','금','토','일']);
+ await expect(page.locator('.week-day.today.complete .week-circle')).toHaveText('✓');
+ await expect(page.locator('.week-day.complete')).toHaveCount(1);
+ await page.locator('.week-day.today').click();
+ await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'일요일 할 일',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'일요일 할 일',exact:true}).click();
+ await nav(page,'연속');await expect(page.locator('.week-day.complete')).toHaveCount(0);
+ await expect(page.locator('.flame.active')).toHaveCount(0);
+});
+test('weekly streak screen fits narrow viewports and respects reduced motion',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-28T03:00:00Z')});
+ await ready(page);await add(page,'월요일 할 일');await page.getByRole('button',{name:'월요일 할 일',exact:true}).click();
+ await nav(page,'연속');await expect(page.locator('.week-day.future:disabled')).toHaveCount(6);
+ for(const width of [320,390,768]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}
+ await page.emulateMedia({reducedMotion:'reduce'});
+ expect(await page.locator('.flame-shape').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
 });

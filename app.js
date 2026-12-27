@@ -1,4 +1,4 @@
-import {WEEK,dayKey,parseDay,validDay,shiftDay,freshState,versionAt,itemsFor,revise,repeatLabel,readBackup,makeBackup,streakFor,reminderFor} from './core.js';
+import {WEEK,dayKey,parseDay,validDay,shiftDay,freshState,versionAt,itemsFor,revise,repeatLabel,readBackup,makeBackup,streakFor,reminderFor,weekFor} from './core.js';
 import {openStore,loadState,changeState} from './storage.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,16 +15,31 @@ function dateBar(){return `<div class="date-bar"><button class="icon-button" dat
 function render(){
  
  for(const button of document.querySelectorAll('[data-tab]')){if(button.dataset.tab===tab)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
- if(tab==='today')renderToday();else if(tab==='history')renderHistory();else renderSettings();
+ if(tab==='today')renderToday();else if(tab==='streak')renderStreak();else if(tab==='history')renderHistory();else renderSettings();
 }
 function renderToday(){
  const items=itemsFor(state,selected),done=items.filter(t=>t.done).length,percent=items.length?Math.round(done/items.length*100):0;
  const isPast=selected<today,isFuture=selected>today;
- const streak=streakFor(state,today),reminder=reminderFor(state);
- main.innerHTML=`<div class="page-heading"><h1>${selected===today?'오늘':'할 일'}</h1>${!isPast?'<button class="button primary" data-action="add"><span aria-hidden="true">＋</span> 할 일 추가</button>':''}</div>`+`<div class="streak-row"><span class="streak" title="할 일이 있는 날에 모두 완료하면 하루씩 늘어납니다. 할 일이 없는 날은 유지됩니다." aria-label="${streak.count}일 연속 성공">연속 <strong>${streak.count}일</strong></span>${streak.completedToday?'<span class="today-complete">오늘 완료</span>':''}</div>`+dateBar()+
+ const reminder=reminderFor(state);
+ main.innerHTML=`<div class="page-heading"><h1>${selected===today?'오늘':'할 일'}</h1>${!isPast?'<button class="button primary" data-action="add"><span aria-hidden="true">＋</span> 할 일 추가</button>':''}</div>`+dateBar()+
  (items.length?`<section class="completion" aria-label="완료 현황"><span>${done} / ${items.length} 완료</span><div class="progress-track" role="progressbar" aria-label="완료율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div></section>`:'')+
  (selected===today&&reminder.due?`<p class="reminder" role="status">오늘 할 일 ${reminder.pending}개가 남았습니다.</p>`:'')+
  `<div class="task-list">${items.length?items.map(t=>`<article class="task-row ${t.done?'done':''}"><button class="check-button" data-action="toggle" data-id="${esc(t.id)}" aria-label="${esc(t.title)}" aria-pressed="${t.done}" ${isFuture?'disabled':''}><span aria-hidden="true">✓</span></button><div class="task-info"><div class="task-title">${esc(t.title)}</div>${t.repeat!=='daily'?`<div class="task-meta">${esc(repeatLabel(t))}</div>`:''}</div>${!isPast?`<button class="edit-button" data-action="edit" data-id="${esc(t.id)}" aria-label="${esc(t.title)} 수정">···</button>`:''}</article>`).join(''):'<div class="empty">할 일이 없습니다.</div>'}</div>`;
+}
+function renderStreak(){
+ const streak=streakFor(state,today),week=weekFor(state,today);
+ const statusLabels={complete:'완료',pending:'진행 중',missed:'미완료',rest:'할 일 없음',future:'예정'};
+ main.innerHTML=heading('연속')+`
+ <section class="streak-hero" aria-label="연속 성공 기록">
+  <div class="flame ${streak.count>0?'active':''}" aria-hidden="true">
+   <svg viewBox="0 0 128 136" focusable="false"><defs><linearGradient id="flame-blue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs>
+   <g class="flame-shape"><path fill="url(#flame-blue)" d="M64 8C56 28 78 37 67 55C61 46 52 40 47 31C47 55 25 62 25 86C25 108 42 121 64 121C87 121 104 106 104 84C104 58 87 44 88 28C82 35 79 42 79 47C75 31 65 23 64 8Z"/><path class="flame-inner" fill="#dbeafe" d="M65 66C64 78 50 84 50 96C50 105 56 111 65 111C74 111 81 105 81 95C81 85 71 77 65 66Z"/></g></svg>
+  </div>
+  <div class="streak-count" aria-label="${streak.count}일 연속 성공">${streak.count}</div><p class="streak-caption">일 연속 성공</p>
+  ${streak.completedToday?'<span class="today-complete">오늘 완료</span>':''}
+ </section>
+ <section class="week-section" aria-label="이번 주 완료 기록"><div class="week-heading"><h2>이번 주</h2><span>${week[0].key.slice(5).replace('-','.')} – ${week[6].key.slice(5).replace('-','.')}</span></div>
+ <div class="week-days">${week.map(day=>`<button class="week-day ${day.status} ${day.isToday?'today':''}" data-streak-day="${day.key}" aria-label="${fullDate(day.key)} · ${statusLabels[day.status]} · 할 일 보기" ${day.isToday?'aria-current="date"':''} ${day.status==='future'||!validDay(day.key)?'disabled':''}><span class="week-label">${day.label}</span><span class="week-circle" aria-hidden="true">${day.status==='complete'?'✓':''}</span></button>`).join('')}</div></section>`;
 }
 function renderHistory(){
  const [year,mon]=month.split('-').map(Number),first=new Date(year,mon-1,1,12),days=new Date(year,mon,0,12).getDate();
@@ -41,7 +56,7 @@ function renderSettings(){
  main.innerHTML=heading('설정')+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.2.0</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.3.0</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -76,6 +91,7 @@ async function action(name,id){
  }
 }
 main.addEventListener('click',e=>{
+ const streakDay=e.target.closest('[data-streak-day]');if(streakDay){selected=streakDay.dataset.streakDay;tab='today';render();return;}
  const day=e.target.closest('[data-day]');if(day){selected=day.dataset.day;render();return;}
  const button=e.target.closest('[data-action]');if(button)Promise.resolve(action(button.dataset.action,button.dataset.id)).catch(report);
 });

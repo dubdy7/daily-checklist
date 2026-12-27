@@ -59,3 +59,14 @@ export function reminderFor(state,date=new Date()) {
  const items=itemsFor(state,dayKey(date)),pending=items.filter(item=>!item.done).length;
  return {pending,total:items.length,due:date.getHours()>=18&&pending>0};
 }
+
+// A fixed Monday-to-Sunday view. Completion is derived from the checklist,
+// never written by the weekly view itself.
+export function weekFor(state,today=dayKey()) {
+ const start=shiftDay(today,-((parseDay(today).getDay()+6)%7));
+ return Array.from({length:7},(_,offset)=>{
+  const key=shiftDay(start,offset),items=itemsFor(state,key),done=items.filter(item=>item.done).length;
+  const status=key>today?'future':!items.length?'rest':done===items.length?'complete':key===today?'pending':'missed';
+  return {key,label:WEEK[parseDay(key).getDay()],status,done,total:items.length,isToday:key===today};
+ });
+}
