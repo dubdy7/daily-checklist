@@ -27,7 +27,7 @@ function render(){
  navigation?.sync();
 }
 function renderToday(){
- const items=itemsFor(state,selected),done=items.filter(t=>t.done).length,percent=items.length?Math.round(done/items.length*100):0;
+ const items=itemsFor(state,selected,today),done=items.filter(t=>t.done).length,percent=items.length?Math.round(done/items.length*100):0;
  const isPast=selected<today,isFuture=selected>today;
  const reminder=reminderFor(state);
  main.innerHTML=`<div class="page-heading"><h1>${selected===today?'오늘':'할 일'}</h1>${!isPast?'<button class="button primary" data-action="add"><span aria-hidden="true">＋</span> 할 일 추가</button>':''}</div>`+dateBar()+
@@ -53,8 +53,8 @@ function renderStreak(){
 function renderHistory(){
  const [year,mon]=month.split('-').map(Number),first=new Date(year,mon-1,1,12),days=new Date(year,mon,0,12).getDate();
  const cells=[];
- for(let n=1;n<=days;n++){const key=`${month}-${String(n).padStart(2,'0')}`,items=itemsFor(state,key),done=items.filter(t=>t.done).length;cells.push(`<button class="calendar-day ${key===selected?'selected':''} ${key===today?'today':''} ${done?'has-record':''} ${items.length&&done===items.length?'complete':''}" data-day="${key}" aria-label="${mon}월 ${n}일${key<=today?`, ${items.length}개 중 ${done}개 완료`:`, 예정 ${items.length}개`}" ${key===selected?'aria-pressed="true"':'aria-pressed="false"'}>${n}<span class="day-dot"></span></button>`);}
- const items=itemsFor(state,selected);
+ for(let n=1;n<=days;n++){const key=`${month}-${String(n).padStart(2,'0')}`,items=itemsFor(state,key,today),done=items.filter(t=>t.done).length;cells.push(`<button class="calendar-day ${key===selected?'selected':''} ${key===today?'today':''} ${done?'has-record':''} ${items.length&&done===items.length?'complete':''}" data-day="${key}" aria-label="${mon}월 ${n}일${key<=today?`, ${items.length}개 중 ${done}개 완료`:`, 예정 ${items.length}개`}" ${key===selected?'aria-pressed="true"':'aria-pressed="false"'}>${n}<span class="day-dot"></span></button>`);}
+ const items=itemsFor(state,selected,today);
  main.innerHTML=heading('기록')+
  `<section class="section-card"><div class="calendar-top"><button class="icon-button" data-action="prev-month" aria-label="이전 달">‹</button><h2>${year}년 ${mon}월</h2><button class="icon-button" data-action="next-month" aria-label="다음 달">›</button></div><div class="calendar">${WEEK.map(w=>`<span class="weekday">${w}</span>`).join('')}${'<span></span>'.repeat(first.getDay())}${cells.join('')}</div></section>`+
  `<section class="section-card"><h2>${fullDate(selected)}</h2><p class="record-summary">${items.filter(t=>t.done).length} / ${items.length} 완료</p>${items.length?items.map(t=>`<div class="history-row"><span class="${t.done?'':'missed'}">${t.done?'✓':'○'}</span><span>${esc(t.title)}</span></div>`).join(''):'<p>기록이 없습니다.</p>'}<button class="text-button" data-action="open-day">할 일 보기</button></section>`;
@@ -65,7 +65,7 @@ function renderSettings(){
  settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.7.2</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.8.0</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -83,7 +83,7 @@ async function applyUpdate(){if(busy||dialog.open||plans.hasOpenDialog()||$('#co
 async function toggleRecord(id,key){
  if(key>today)return;
  const wasComplete=streakFor(state,today).completedToday;
- const saved=await mutate(s=>{const item=itemsFor(s,key).find(t=>t.id===id);if(!item)return;const marks=s.records[key]||{};if(marks[id])delete marks[id];else marks[id]={title:item.title,category:item.category};if(Object.keys(marks).length)s.records[key]=marks;else delete s.records[key];});
+ const saved=await mutate(s=>{const item=itemsFor(s,key,today).find(t=>t.id===id);if(!item)return;const marks=s.records[key]||{};if(marks[id])delete marks[id];else marks[id]={title:item.title,category:item.category};if(Object.keys(marks).length)s.records[key]=marks;else delete s.records[key];});
  const current=streakFor(state,today);if(saved&&key===today&&!wasComplete&&current.completedToday)toast(`연속 ${current.count}일 성공`);
 }
 async function applyEtlPlan(){

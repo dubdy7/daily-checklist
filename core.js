@@ -9,10 +9,53 @@ export function shiftDay(key,n) { const d=parseDay(key); d.setDate(d.getDate()+n
 export function freshState() { return {schema:SCHEMA,tasks:[],records:{},settings:{largeText:false},lastBackup:null,updatedAt:new Date().toISOString()}; }
 export function versionAt(task,key) { let result; for (const v of task.versions) if(v.from<=key) result=v; return result; }
 export function occurs(v,key) { if(!v || !v.active) return false; if(v.plan&&(key<v.plan.start||(v.plan.end&&key>v.plan.end)||v.plan.excluded.includes(key)))return false; const w=parseDay(key).getDay(); return v.repeat==='period' || v.repeat==='daily' || (v.repeat==='weekdays' && w>=1 && w<=5) || (v.repeat==='custom' && v.days.includes(w)) || (v.repeat==='once' && v.date===key); }
-export function itemsFor(state,key) {
+// The stored end remains the baseline workload; the forecast is derived from
+// actual completion records so reopening the app never extends it twice.
+function versionIndex(task,key){let index=-1;task.versions.forEach((v,i)=>{if(v.from<=key)index=i;});return index;}
+function baselineDays(task,index){
+ let total=0;
+ for(let i=0;i<=index;i++){
+  const v=task.versions[i];if(!v.active||!v.plan)continue;
+  let start=v.from>v.plan.start?v.from:v.plan.start;
+  let end=i<index?shiftDay(task.versions[i+1].from,-1):v.plan.end;
+  if(v.plan.end&&(!end||v.plan.end<end))end=v.plan.end;
+  if(!end)continue;
+  if(end<start)continue;
+  const utc=key=>{const [y,m,d]=key.split('-').map(Number);return Date.UTC(y,m-1,d);};
+  total+=(utc(end)-utc(start))/86400000+1-v.plan.excluded.filter(key=>key>=start&&key<=end).length;
+ }
+ return total;
+}
+function completedDays(task,records,until){return Object.entries(records).filter(([key,marks])=>key<=until&&marks[task.id]).map(([key])=>key).sort();}
+export function periodForecast(task,records,today=dayKey()){
+ const index=Math.max(0,versionIndex(task,today)),v=task.versions[index],p=v.plan;
+ if(!p||p.kind!=='period'||!p.rollover)return null;
+ const completed=completedDays(task,records,today),done=completed.length,total=baselineDays(task,index),remaining=Math.max(0,total-done);
+ if(!v.active)return {end:p.end,total,done,remaining,pending:0,future:0};
+ if(!remaining)return {end:completed.at(-1)||p.end,total,done,remaining,pending:0,future:0};
+ let key=[today,p.start,v.from].sort().at(-1);
+ if(records[key]?.[task.id])key=shiftDay(key,1);
+ const excluded=new Set(p.excluded);let left=remaining,end=p.end;
+ while(left&&validDay(key)){if(!excluded.has(key)){left--;end=key;}if(left)key=shiftDay(key,1);}
+ const pending=versionAt(task,today)?.active&&today>=p.start&&!excluded.has(today)&&!records[today]?.[task.id]?1:0;
+ return {end,total,done,remaining,pending,future:Math.max(0,remaining-pending)};
+}
+export function taskOccurs(task,records,key,today=dayKey(),forecast){
+ const index=versionIndex(task,key),v=task.versions[index];
+ if(!v?.plan?.rollover||v.plan.kind!=='period')return occurs(v,key);
+ if(!v.active||key<v.plan.start||v.plan.excluded.includes(key))return false;
+ if(key<today)return completedDays(task,records,shiftDay(key,-1)).length<baselineDays(task,index);
+ const projected=forecast||periodForecast(task,records,today);
+ return !!projected&&key<=projected.end&&projected.remaining>0;
+}
+export function itemsFor(state,key,today=dayKey()) {
  const marks=state.records[key]||{};
- const items=state.tasks.flatMap(task=>{const v=versionAt(task,key); const mark=marks[task.id]; if(!occurs(v,key)&&!mark) return []; return [{id:task.id,...(mark ? {title:mark.title,category:mark.category} : v),done:!!mark,...(v?.plan?{plan:v.plan}:{}),repeat:v?.repeat,days:v?.days,date:v?.date}];});
- return items;
+ return state.tasks.flatMap(task=>{
+  const v=versionAt(task,key),mark=marks[task.id],forecast=periodForecast(task,state.records,today);
+  if(!taskOccurs(task,state.records,key,today,forecast)&&!mark)return [];
+  const plan=v?.plan?{...v.plan,...(forecast&&key>=today?{end:forecast.end,baselineEnd:v.plan.end}:{})}:null;
+  return [{id:task.id,...(mark?{title:mark.title,category:mark.category}:v),done:!!mark,...(plan?{plan}:{}),repeat:v?.repeat,days:v?.days,date:v?.date}];
+ });
 }
 export function revise(task,revision) { const versions=task.versions.filter(v=>v.from!==revision.from); versions.push(revision); versions.sort((a,b)=>a.from.localeCompare(b.from)); task.versions=versions; }
 export function repeatLabel(v) { if(v.plan)return v.plan.kind==='daily'?'일일':`${v.plan.start.slice(5).replace('-','/')} – ${v.plan.end.slice(5).replace('-','/')}`; return v.repeat==='daily'?'매일':v.repeat==='weekdays'?'월–금':v.repeat==='once'?`${v.date.slice(5).replace('-','/')} 하루만`:v.days.map(d=>WEEK[d]).join('·'); }
@@ -29,8 +72,9 @@ export function validateState(input) {
    let plan;
    if(v.plan!==undefined){
     const p=v.plan;
-    if(!p||!['period','daily'].includes(p.kind)||!validDay(p.start)||!(p.end===null||validDay(p.end))||(p.kind==='period'?(!p.end||p.end<p.start||v.repeat!=='period'):(p.end!==null||v.repeat!=='daily'))||typeof p.color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(p.color)||!Array.isArray(p.excluded)||p.excluded.length>75000||p.excluded.some(d=>!validDay(d)||d<p.start||(p.end&&d>p.end))||new Set(p.excluded).size!==p.excluded.length)fail();
-    plan={kind:p.kind,start:p.start,end:p.end,color:p.color.toLowerCase(),excluded:[...p.excluded].sort()};
+    if(!p||!['period','daily'].includes(p.kind)||!validDay(p.start)||!(p.end===null||validDay(p.end))||(p.kind==='period'?(!p.end||p.end<p.start||v.repeat!=='period'):(p.end!==null||v.repeat!=='daily'))||typeof p.color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(p.color)||!Array.isArray(p.excluded)||p.excluded.length>75000||p.excluded.some(d=>!validDay(d)||d<p.start||(p.end&&d>p.end&&!p.rollover))||new Set(p.excluded).size!==p.excluded.length)fail();
+    if(p.rollover!==undefined&&(typeof p.rollover!=='boolean'||p.rollover&&p.kind!=='period'))fail();
+    plan={...(p.rollover?{rollover:true}:{}),kind:p.kind,start:p.start,end:p.end,color:p.color.toLowerCase(),excluded:[...p.excluded].sort()};
    }
    if(v.repeat==='period'&&!plan)fail();
    last=v.from;return {...(plan?{plan}:{}),from:v.from,title:v.title.trim(),category:v.category,active:v.active,repeat:v.repeat,days:[...v.days],date:v.repeat==='once'?v.date:null};
@@ -50,12 +94,12 @@ export function makeBackup(state) { return JSON.stringify({app:'haru-checklist',
 // Count completed scheduled days. An unfinished today stays open until midnight;
 // days with no scheduled tasks are rest days and neither add nor break a streak.
 export function streakFor(state,today=dayKey()) {
- const items=itemsFor(state,today),pending=items.filter(item=>!item.done).length;
+ const items=itemsFor(state,today,today),pending=items.filter(item=>!item.done).length;
  const completedToday=items.length>0&&pending===0;
  const first=state.tasks.reduce((earliest,task)=>task.versions[0].from<earliest?task.versions[0].from:earliest,today);
  let count=0;
  for(let key=completedToday?today:shiftDay(today,-1);key>=first;key=shiftDay(key,-1)) {
-  const dayItems=itemsFor(state,key);
+  const dayItems=itemsFor(state,key,today);
   if(!dayItems.length)continue;
   if(dayItems.some(item=>!item.done))break;
   count++;
@@ -63,7 +107,7 @@ export function streakFor(state,today=dayKey()) {
  return {count,completedToday,pending,total:items.length};
 }
 export function reminderFor(state,date=new Date()) {
- const items=itemsFor(state,dayKey(date)),pending=items.filter(item=>!item.done).length;
+ const items=itemsFor(state,dayKey(date),dayKey(date)),pending=items.filter(item=>!item.done).length;
  return {pending,total:items.length,due:date.getHours()>=18&&pending>0};
 }
 
@@ -72,7 +116,7 @@ export function reminderFor(state,date=new Date()) {
 export function weekFor(state,today=dayKey()) {
  const start=shiftDay(today,-((parseDay(today).getDay()+6)%7));
  return Array.from({length:7},(_,offset)=>{
-  const key=shiftDay(start,offset),items=itemsFor(state,key),done=items.filter(item=>item.done).length;
+  const key=shiftDay(start,offset),items=itemsFor(state,key,today),done=items.filter(item=>item.done).length;
   const status=key>today?'future':!items.length?'rest':done===items.length?'complete':key===today?'pending':'missed';
   return {key,label:WEEK[parseDay(key).getDay()],status,done,total:items.length,isToday:key===today};
  });
@@ -83,12 +127,19 @@ export function planVersion(task,today=dayKey()){return versionAt(task,today)||t
 export function planDay(task,records,key,today=dayKey()){
  const v=versionAt(task,key),mark=records[key]?.[task.id];
  if(mark)return 'complete';
- if(v?.active&&v.plan&&key>=v.plan.start&&(!v.plan.end||key<=v.plan.end)&&v.plan.excluded.includes(key))return 'excluded';
- if(!occurs(v,key))return 'rest';
+ if(v?.active&&v.plan&&key>=v.plan.start&&(!v.plan.end||v.plan.rollover||key<=v.plan.end)&&v.plan.excluded.includes(key))return 'excluded';
+ if(!taskOccurs(task,records,key,today))return 'rest';
  return key>today?'future':key===today?'pending':'missed';
 }
 export function planStats(task,records,today=dayKey()){
  const current=planVersion(task,today);
+ const forecast=periodForecast(task,records,today);
+ if(forecast){
+  const starts=task.versions.filter(v=>v.plan).map(v=>v.from>v.plan.start?v.from:v.plan.start);
+  let missed=0;
+  for(let key=starts.sort()[0];key<today&&validDay(key);key=shiftDay(key,1))if(!records[key]?.[task.id]&&taskOccurs(task,records,key,today,forecast))missed++;
+  return {done:forecast.done,total:forecast.total,missed,pending:forecast.pending,future:forecast.future,percent:forecast.total?Math.min(100,Math.round(forecast.done/forecast.total*100)):0};
+ }
  const starts=task.versions.filter(v=>v.plan).map(v=>v.plan.start);
  const start=starts.reduce((a,b)=>a<b?a:b,today);
  let end=current.plan.kind==='daily'?today:current.plan.end;

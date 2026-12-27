@@ -136,7 +136,7 @@ test('period plan excludes dates, tracks progress, and shares completion with to
  await page.locator('[name="plan-title"]').fill('수학 계획');await page.locator('[name="plan-start"]').fill('2026-12-25');await page.locator('[name="plan-end"]').fill('2026-12-29');
  await page.getByRole('radio',{name:'보라',exact:true}).check();
  await page.getByRole('button',{name:'2026-12-26 포함됨',exact:true}).click();
- await expect(page.locator('#plan-date-summary')).toHaveText('4일 진행 · 1일 제외');
+ await expect(page.locator('#plan-date-summary')).toHaveText('4일 분량 · 기준 기간에서 1일 제외 · 미완료 시 종료일 자동 연장');
  await page.getByRole('button',{name:'계획 저장',exact:true}).click();
  await expect(page.locator('#plan-dialog')).not.toBeVisible();
  await expect(page.locator('.plan-detail h1')).toHaveText('수학 계획');
@@ -219,4 +219,22 @@ test('home-screen edge swipe returns to previous screen and cancels editors safe
  await swipe(4,200,110,4);await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'할 일 추가',exact:true}).click();await page.locator('[name="title"]').fill('저장하지 않은 내용');
  await swipe(4,200,110,0);await expect(page.locator('#task-dialog')).not.toBeVisible();await expect(page.locator('.task-row')).toHaveCount(0);
+});
+
+test('period workload stays fixed while missed days move the end, including after the original end and offline',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-28T03:00:00Z')});
+ await ready(page);await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
+ await page.locator('[name="plan-title"]').fill('자동 연장 수학');await page.locator('[name="plan-end"]').fill('2026-12-30');
+ await page.getByRole('button',{name:'계획 저장',exact:true}).click();
+ await expect(page.locator('.plan-period')).toContainText('2026.12.30');
+ await page.clock.fastForward(24*60*60*1000);
+ await expect(page.locator('.plan-period')).toContainText('2026.12.31');await expect(page.locator('.plan-overview')).toContainText('총 3일 분량 중 0일 완료');
+ await page.getByRole('button',{name:'2026-12-28 미완료',exact:true}).click();
+ await expect(page.locator('.plan-period')).toContainText('2026.12.30');await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','33');
+ await page.getByRole('button',{name:'2026-12-28 완료',exact:true}).click();await expect(page.locator('.plan-period')).toContainText('2026.12.31');
+ await page.clock.fastForward(4*24*60*60*1000);await expect(page.locator('.plan-period')).toContainText('2027.01.04');
+ await nav(page,'오늘');await expect(page.getByRole('button',{name:'자동 연장 수학',exact:true})).toBeVisible();
+ await page.evaluate(()=>navigator.serviceWorker.ready);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+ await context.setOffline(true);await page.reload();await nav(page,'계획');await expect(page.locator('.plan-card')).toContainText('2027.01.04');await expect(page.locator('.plan-card')).toContainText('0 / 3일 완료');
+ await context.setOffline(false);
 });

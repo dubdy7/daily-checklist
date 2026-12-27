@@ -13,7 +13,7 @@ export function etlTasks(){
  return ETL_COURSES.map(course=>{
   let end=ETL_START,remaining=Math.ceil(course.total/course.perDay);
   while(true){if(!ETL_EXCLUDED.includes(end))remaining--;if(!remaining)break;end=shiftDay(end,1);}
-  return {id:'etl-2027-'+course.key,versions:[{from:ETL_START,title:course.name+' · 하루 '+course.perDay+'강 (총 '+course.total+'강)',category:'study',repeat:'period',days:[],date:null,active:true,plan:{kind:'period',start:ETL_START,end,color:'#15803d',excluded:ETL_EXCLUDED.filter(key=>key<=end)}}]};
+  return {id:'etl-2027-'+course.key,versions:[{from:ETL_START,title:course.name+' · 하루 '+course.perDay+'강 (총 '+course.total+'강)',category:'study',repeat:'period',days:[],date:null,active:true,plan:{kind:'period',rollover:true,start:ETL_START,end,color:'#15803d',excluded:[...ETL_EXCLUDED]}}]};
  });
 }
 // Stable IDs make repeated imports safe, including edited or archived plans.
