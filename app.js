@@ -1,15 +1,17 @@
 import {WEEK,dayKey,parseDay,validDay,shiftDay,freshState,versionAt,itemsFor,revise,repeatLabel,readBackup,makeBackup,streakFor,reminderFor,weekFor} from './core.js';
 import {openStore,loadState,changeState} from './storage.js';
+import {PushClient} from './push-client.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state=freshState(),selected=dayKey(),today=dayKey(),tab='today',month=selected.slice(0,7),busy=false,registration,offlineReady=false,backupCandidate=null;
 let lastReminderAt=0,lastReminderDay='';
 let channel;try{channel=new BroadcastChannel('haru-daily-checklist');}catch{}
 const main=$('#main'),form=$('#task-form'),dialog=$('#task-dialog'),settingsDialog=$('#settings-dialog'),settingsContent=$('#settings-content');
+const pushClient=new PushClient({getState:()=>state,onChange:()=>{if(settingsDialog.open)renderSettings();},message:toast});
 const fullDate=key=>new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(parseDay(key));
 function toast(message){const host=$('#confirm-dialog').open?$('#confirm-dialog'):dialog.open?dialog:settingsDialog.open?settingsDialog:document.body;host.append($('#toast'));$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200);}
 function report(error){console.error(error);toast(error.name==='QuotaExceededError'?'저장 공간이 부족합니다. 백업 후 기기 공간을 확보해 주세요.':'저장하지 못했습니다. '+(error.message||'다시 시도해 주세요.'));}
-async function mutate(fn){if(busy)return false;busy=true;try{state=await changeState(fn);channel?.postMessage('changed');render();return true;}catch(e){report(e);return false;}finally{busy=false;}}
+async function mutate(fn){if(busy)return false;busy=true;try{state=await changeState(fn);channel?.postMessage('changed');render();pushClient.scheduleSync();return true;}catch(e){report(e);return false;}finally{busy=false;}}
 function heading(title){return `<div class="page-heading"><h1>${title}</h1></div>`;}
 function dateBar(){return `<div class="date-bar"><button class="icon-button" data-action="prev-day" aria-label="이전 날짜">‹</button><label class="date-select"><span>${selected.replaceAll('-','.')} (${WEEK[parseDay(selected).getDay()]})</span><input id="jump-date" type="date" min="2000-01-01" max="2199-12-31" value="${selected}" aria-label="날짜 선택"></label><button class="icon-button" data-action="next-day" aria-label="다음 날짜">›</button>${selected!==today?'<button class="text-button" data-action="go-today">오늘로</button>':''}</div>`;}
 function render(){
@@ -54,10 +56,10 @@ function renderHistory(){
 function storageStatus(){return offlineReady?'오프라인 사용 준비 완료':navigator.onLine?'오프라인 사용 준비 중':'오프라인 · 준비 상태를 확인해 주세요';}
 function renderSettings(){
  const archived=state.tasks.filter(t=>!versionAt(t,today)?.active);
- settingsContent.innerHTML=
+ settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.4.0</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.5.0</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -73,6 +75,9 @@ async function archive(id){const task=state.tasks.find(t=>t.id===id);if(!task)re
  const ok=await mutate(s=>{const t=s.tasks.find(t=>t.id===id);const latest=versionAt(t,today);revise(t,{...latest,from:today,active:false});});if(ok){dialog.close();toast('보관했습니다.');}}
 async function applyUpdate(){if(busy||dialog.open||$('#confirm-dialog').open){toast('열린 창을 닫고 다시 시도해 주세요.');return;}registration?.waiting?.postMessage({type:'APPLY_UPDATE'});}
 async function action(name,id){
+ if(name==='push-enable')return pushClient.enable($('#push-code')?.value);
+ if(name==='push-test')return pushClient.test();
+ if(name==='push-disable')return pushClient.disable();
  if(name==='add')return openTask();if(name==='edit')return openTask(id);if(name==='archive')return archive(id);
  if(name==='toggle'){
   if(selected>today)return;const key=selected;const wasComplete=streakFor(state,today).completedToday;const saved=await mutate(s=>{const item=itemsFor(s,key).find(t=>t.id===id);if(!item)return;const marks=s.records[key]||{};if(marks[id])delete marks[id];else marks[id]={title:item.title,category:item.category};if(Object.keys(marks).length)s.records[key]=marks;else delete s.records[key];});const current=streakFor(state,today);if(saved&&key===today&&!wasComplete&&current.completedToday)toast(`연속 ${current.count}일 성공`);return;
@@ -128,13 +133,14 @@ function checkReminder(){
  }else if(!reminder.due&&$('#main .reminder'))render();
 }
 setInterval(checkReminder,30000);
-document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'){checkDate();try{state=await loadState();render();checkReminder();}catch(e){report(e);}}});
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'){checkDate();try{state=await loadState();render();checkReminder();pushClient.scheduleSync();}catch(e){report(e);}}});
 async function refreshOfflineStatus(){try{const ready=await navigator.serviceWorker.ready;const names=await caches.keys();offlineReady=!!ready.active&&names.some(n=>n.startsWith('haru-daily-checklist-'+new URL(ready.scope).pathname+'-'));}catch{offlineReady=false;}if(settingsDialog.open)renderSettings();}
 async function setupWorker(){
  if(!('serviceWorker' in navigator))return;
- try{registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});refreshOfflineStatus();registration.addEventListener('updatefound',()=>{const worker=registration.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed'){refreshOfflineStatus();if(navigator.serviceWorker.controller)toast('새 버전이 준비됐어요. 설정에서 적용할 수 있어요.');}});});if(registration.waiting&&settingsDialog.open)renderSettings();}catch(e){console.warn('Offline setup:',e);if(settingsDialog.open)renderSettings();}
+ try{registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',type:'module',updateViaCache:'none'});refreshOfflineStatus();registration.addEventListener('updatefound',()=>{const worker=registration.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed'){refreshOfflineStatus();if(navigator.serviceWorker.controller)toast('새 버전이 준비됐어요. 설정에서 적용할 수 있어요.');}});});if(registration.waiting&&settingsDialog.open)renderSettings();}catch(e){console.warn('Offline setup:',e);if(settingsDialog.open)renderSettings();}
 }
+navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='OPEN_TODAY'&&!dialog.open&&!$('#confirm-dialog').open){if(settingsDialog.open)settingsDialog.close();selected=today;tab='today';render();}});
 let hadController=!!navigator.serviceWorker?.controller;
 navigator.serviceWorker?.addEventListener('controllerchange',()=>{if(hadController)location.reload();else{hadController=true;refreshOfflineStatus();}});
-window.addEventListener('online',()=>{if(settingsDialog.open)renderSettings();});window.addEventListener('offline',()=>{if(settingsDialog.open)renderSettings();});
-try{await openStore();state=await loadState();render();setupWorker();checkReminder();}catch(error){console.error(error);main.innerHTML=heading('저장소를 열 수 없습니다')+'<div class="section-card"><h2>다시 열어 주세요</h2><p>일반 사파리 창 또는 홈 화면에 추가한 앱에서 실행해 주세요. 기기 저장 공간이 부족하다면 공간을 확보해 주세요. 기존 사이트 데이터를 삭제하기 전에는 백업 파일이 있는지 확인해 주세요.</p><button class="button" onclick="location.reload()">다시 시도</button></div>';}
+window.addEventListener('online',()=>{if(settingsDialog.open)renderSettings();pushClient.scheduleSync();});window.addEventListener('offline',()=>{if(settingsDialog.open)renderSettings();});
+try{await openStore();state=await loadState();render();setupWorker();pushClient.init();checkReminder();}catch(error){console.error(error);main.innerHTML=heading('저장소를 열 수 없습니다')+'<div class="section-card"><h2>다시 열어 주세요</h2><p>일반 사파리 창 또는 홈 화면에 추가한 앱에서 실행해 주세요. 기기 저장 공간이 부족하다면 공간을 확보해 주세요. 기존 사이트 데이터를 삭제하기 전에는 백업 파일이 있는지 확인해 주세요.</p><button class="button" onclick="location.reload()">다시 시도</button></div>';}

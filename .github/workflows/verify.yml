@@ -19,6 +19,10 @@ jobs:
           node-version: '24'
       - name: Core data tests
         run: npm test
+      - name: Install push server libraries
+        run: npm --prefix push-server ci --ignore-scripts --no-audit --no-fund
+      - name: Verify Web Push request format
+        run: node --test push-server/tests/runtime.test.js
       - name: Install browser test tools
         run: npm install --no-save --package-lock=false @playwright/test
       - name: Install browser engines

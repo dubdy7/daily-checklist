@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import webpush from 'web-push';
+import {getStore} from '@netlify/blobs';
+test('installed libraries create a standard Web Push request without network access',()=>{const app=webpush.generateVAPIDKeys(),receiver=webpush.generateVAPIDKeys();const details=webpush.generateRequestDetails({endpoint:'https://web.push.apple.com/test-only',keys:{p256dh:receiver.publicKey,auth:Buffer.alloc(16,1).toString('base64url')}},JSON.stringify({type:'test'}),{vapidDetails:{subject:'https://dubdy7.github.io/daily-checklist/',publicKey:app.publicKey,privateKey:app.privateKey},TTL:3600});assert.equal(details.method,'POST');assert.equal(details.headers['Content-Encoding'],'aes128gcm');assert.ok(details.headers.Authorization.startsWith('vapid '));assert.ok(details.body.length>0);assert.equal(typeof getStore,'function');});
+
+import {productionKeys,productionEnrollment} from '../lib/keys.js';
+function keyStore(){let entry=null;return {getWithMetadata:async()=>structuredClone(entry),setJSON:async(key,data)=>{if(entry)return {modified:false};entry={data:structuredClone(data)};return {modified:true};}};}
+test('production creates a private key once and preserves it across function calls',async()=>{const store=keyStore();let generations=0;const generate=()=>{generations++;return webpush.generateVAPIDKeys();};const first=await productionKeys({context:'production',store,generate}),second=await productionKeys({context:'production',store,generate});assert.equal(generations,1);assert.deepEqual(first,second);assert.equal(typeof first.privateKey,'string');});
+test('concurrent production functions use the same persisted key',async()=>{const store=keyStore(),results=await Promise.all(Array.from({length:5},()=>productionKeys({context:'production',store,generate:()=>webpush.generateVAPIDKeys()})));assert.equal(new Set(results.map(r=>r.publicKey)).size,1);});
+test('previews cannot read or initialize production private keys',async()=>{let access=false;const store={getWithMetadata:async()=>{access=true;}};for(const context of ['deploy-preview','branch-deploy',undefined])await assert.rejects(productionKeys({context,store,generate:()=>{}}));assert.equal(access,false);});
+
+test('enrollment codes are generated once in private production storage',async()=>{const store=keyStore();let calls=0;const args={context:'production',store,generate:()=>{calls++;return {code:'private-owner-code-123456'};}};assert.deepEqual(await productionEnrollment(args),await productionEnrollment(args));assert.equal(calls,1);await assert.rejects(productionEnrollment({...args,context:'deploy-preview'}));});
