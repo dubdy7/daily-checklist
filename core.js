@@ -37,5 +37,5 @@ export function validateState(input) {
  const lastBackup=typeof input.lastBackup==='string'&&Number.isFinite(Date.parse(input.lastBackup))?input.lastBackup:null;
  return {schema:SCHEMA,tasks,records,settings:{largeText:input.settings?.largeText===true},lastBackup,updatedAt:typeof input.updatedAt==='string'?input.updatedAt:new Date().toISOString()};
 }
-export function readBackup(text) { let value;try{value=JSON.parse(text);}catch{throw new Error('JSON 백업 파일을 읽을 수 없습니다.');} if(value.app!=='haru-checklist'||value.format!==1)throw new Error('하루에서 내보낸 백업 파일을 선택해 주세요.');return validateState(value.data); }
+export function readBackup(text) { let value;try{value=JSON.parse(text);}catch{throw new Error('JSON 백업 파일을 읽을 수 없습니다.');} if(!value||value.app!=='haru-checklist'||value.format!==1)throw new Error('하루에서 내보낸 백업 파일을 선택해 주세요.');return validateState(value.data); }
 export function makeBackup(state) { return JSON.stringify({app:'haru-checklist',format:1,exportedAt:new Date().toISOString(),data:state},null,2); }
