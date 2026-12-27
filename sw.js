@@ -9,14 +9,14 @@ function validDay(key) { return typeof key==='string' && /^\d{4}-\d{2}-\d{2}$/.t
 function shiftDay(key,n) { const d=parseDay(key); d.setDate(d.getDate()+n); return dayKey(d); }
 function freshState() { return {schema:SCHEMA,tasks:[],records:{},settings:{largeText:false},lastBackup:null,updatedAt:new Date().toISOString()}; }
 function versionAt(task,key) { let result; for (const v of task.versions) if(v.from<=key) result=v; return result; }
-function occurs(v,key) { if(!v || !v.active) return false; const w=parseDay(key).getDay(); return v.repeat==='daily' || (v.repeat==='weekdays' && w>=1 && w<=5) || (v.repeat==='custom' && v.days.includes(w)) || (v.repeat==='once' && v.date===key); }
+function occurs(v,key) { if(!v || !v.active) return false; if(v.plan&&(key<v.plan.start||(v.plan.end&&key>v.plan.end)||v.plan.excluded.includes(key)))return false; const w=parseDay(key).getDay(); return v.repeat==='period' || v.repeat==='daily' || (v.repeat==='weekdays' && w>=1 && w<=5) || (v.repeat==='custom' && v.days.includes(w)) || (v.repeat==='once' && v.date===key); }
 function itemsFor(state,key) {
  const marks=state.records[key]||{};
- const items=state.tasks.flatMap(task=>{const v=versionAt(task,key); const mark=marks[task.id]; if(!occurs(v,key)&&!mark) return []; return [{id:task.id,...(mark ? {title:mark.title,category:mark.category} : v),done:!!mark,repeat:v?.repeat,days:v?.days,date:v?.date}];});
+ const items=state.tasks.flatMap(task=>{const v=versionAt(task,key); const mark=marks[task.id]; if(!occurs(v,key)&&!mark) return []; return [{id:task.id,...(mark ? {title:mark.title,category:mark.category} : v),done:!!mark,...(v?.plan?{plan:v.plan}:{}),repeat:v?.repeat,days:v?.days,date:v?.date}];});
  return items;
 }
 function revise(task,revision) { const versions=task.versions.filter(v=>v.from!==revision.from); versions.push(revision); versions.sort((a,b)=>a.from.localeCompare(b.from)); task.versions=versions; }
-function repeatLabel(v) { return v.repeat==='daily'?'매일':v.repeat==='weekdays'?'월–금':v.repeat==='once'?`${v.date.slice(5).replace('-','/')} 하루만`:v.days.map(d=>WEEK[d]).join('·'); }
+function repeatLabel(v) { if(v.plan)return v.plan.kind==='daily'?'일일':`${v.plan.start.slice(5).replace('-','/')} – ${v.plan.end.slice(5).replace('-','/')}`; return v.repeat==='daily'?'매일':v.repeat==='weekdays'?'월–금':v.repeat==='once'?`${v.date.slice(5).replace('-','/')} 하루만`:v.days.map(d=>WEEK[d]).join('·'); }
 function validateState(input) {
  const fail=()=>{throw new Error('지원하는 하루 백업 파일이 아니거나 데이터가 손상되었습니다.');};
  if(!input||typeof input!=='object'||input.schema!==SCHEMA||!Array.isArray(input.tasks)||input.tasks.length>10000||!input.records||typeof input.records!=='object'||Array.isArray(input.records)) fail();
@@ -25,9 +25,16 @@ function validateState(input) {
  const tasks=input.tasks.map(t=>{
   if(!t||!safeId(t.id)||ids.has(t.id)||!Array.isArray(t.versions)||!t.versions.length||t.versions.length>10000)fail(); ids.add(t.id);
   let last='';const versions=t.versions.map(v=>{
-   if(!v||!validDay(v.from)||v.from<=last||!text(v.title)||!Object.hasOwn(CATEGORIES,v.category)||typeof v.active!=='boolean'||!['daily','weekdays','custom','once'].includes(v.repeat))fail();
+   if(!v||!validDay(v.from)||v.from<=last||!text(v.title)||!Object.hasOwn(CATEGORIES,v.category)||typeof v.active!=='boolean'||!['daily','weekdays','custom','once','period'].includes(v.repeat))fail();
    if(!Array.isArray(v.days)||v.days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(v.days).size!==v.days.length||(v.repeat==='custom'&&!v.days.length)||(v.repeat==='once'&&!validDay(v.date)))fail();
-   last=v.from;return {from:v.from,title:v.title.trim(),category:v.category,active:v.active,repeat:v.repeat,days:[...v.days],date:v.repeat==='once'?v.date:null};
+   let plan;
+   if(v.plan!==undefined){
+    const p=v.plan;
+    if(!p||!['period','daily'].includes(p.kind)||!validDay(p.start)||!(p.end===null||validDay(p.end))||(p.kind==='period'?(!p.end||p.end<p.start||v.repeat!=='period'):(p.end!==null||v.repeat!=='daily'))||typeof p.color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(p.color)||!Array.isArray(p.excluded)||p.excluded.length>75000||p.excluded.some(d=>!validDay(d)||d<p.start||(p.end&&d>p.end))||new Set(p.excluded).size!==p.excluded.length)fail();
+    plan={kind:p.kind,start:p.start,end:p.end,color:p.color.toLowerCase(),excluded:[...p.excluded].sort()};
+   }
+   if(v.repeat==='period'&&!plan)fail();
+   last=v.from;return {...(plan?{plan}:{}),from:v.from,title:v.title.trim(),category:v.category,active:v.active,repeat:v.repeat,days:[...v.days],date:v.repeat==='once'?v.date:null};
   });return {id:t.id,versions};
  });
  if(Object.keys(input.records).length>75000)fail();
@@ -72,12 +79,42 @@ function weekFor(state,today=dayKey()) {
  });
 }
 
+// A plan uses the same dated revisions and completion records as today's list.
+function planVersion(task,today=dayKey()){return versionAt(task,today)||task.versions[0];}
+function planDay(task,records,key,today=dayKey()){
+ const v=versionAt(task,key),mark=records[key]?.[task.id];
+ if(mark)return 'complete';
+ if(v?.active&&v.plan&&key>=v.plan.start&&(!v.plan.end||key<=v.plan.end)&&v.plan.excluded.includes(key))return 'excluded';
+ if(!occurs(v,key))return 'rest';
+ return key>today?'future':key===today?'pending':'missed';
+}
+function planStats(task,records,today=dayKey()){
+ const current=planVersion(task,today);
+ const starts=task.versions.filter(v=>v.plan).map(v=>v.plan.start);
+ const start=starts.reduce((a,b)=>a<b?a:b,today);
+ const end=current.plan.kind==='daily'?today:task.versions.reduce((a,v)=>v.plan?.end>a?v.plan.end:a,current.plan.end);
+ let done=0,total=0,missed=0,pending=0,future=0;
+ for(let key=start;key<=end;key=shiftDay(key,1)){
+  const status=planDay(task,records,key,today);
+  if(['complete','missed','pending','future'].includes(status))total++;
+  if(status==='complete')done++;
+  if(status==='missed')missed++;
+  if(status==='pending')pending++;
+  if(status==='future')future++;
+ }
+ return {done,total,missed,pending,future,percent:total?Math.round(done/total*100):0};
+}
+
 // Only anonymous schedule flags and completion leave this device. No task names.
 function notificationPlan(state,key=dayKey()){
  const days=new Set(),dates=new Set();
- for(const task of state.tasks){const v=versionAt(task,key);if(!v?.active)continue;if(v.repeat==='daily')for(let d=0;d<7;d++)days.add(d);else if(v.repeat==='weekdays')for(let d=1;d<=5;d++)days.add(d);else if(v.repeat==='custom')for(const d of v.days)days.add(d);else if(v.repeat==='once'&&v.date>=key)dates.add(v.date);}
+ for(const task of state.tasks){const v=versionAt(task,key);if(!v?.active)continue;
+  // Expand dated plans to the existing server's anonymous date protocol.
+  // The next 1,000 days are refreshed whenever the app syncs.
+  if(v.plan){for(let date=key,n=0;n<1000;n++,date=shiftDay(date,1)){if(v.plan.end&&date>v.plan.end)break;if(occurs(v,date))dates.add(date);}continue;}
+  if(v.repeat==='daily')for(let d=0;d<7;d++)days.add(d);else if(v.repeat==='weekdays')for(let d=1;d<=5;d++)days.add(d);else if(v.repeat==='custom')for(const d of v.days)days.add(d);else if(v.repeat==='once'&&v.date>=key)dates.add(v.date);}
  const items=itemsFor(state,key);
- return {plan:{days:[...days].sort(),dates:[...dates].sort()},day:key,complete:items.length===0||items.every(item=>item.done)};
+ return {plan:{days:[...days].sort(),dates:[...dates].sort().slice(0,1000)},day:key,complete:items.length===0||items.every(item=>item.done)};
 }
 function pushMessage(state,payload,key=dayKey()){
  if(payload?.type==='test')return '테스트 알림입니다.';
@@ -88,10 +125,10 @@ function pushMessage(state,payload,key=dayKey()){
 }
 
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
-const VERSION='1.5.1';
+const VERSION='1.6.0';
 const PREFIX='haru-daily-checklist-'+new URL(self.registration.scope).pathname+'-';
 const CACHE=PREFIX+VERSION;
-const FILES=['./','./index.html','./style.css','./app.js','./core.js','./storage.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
+const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./core.js','./storage.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))));});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const name of await caches.keys())if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);await self.clients.claim();})());});
 self.addEventListener('message',event=>{if(event.data?.type==='APPLY_UPDATE')self.skipWaiting();});
