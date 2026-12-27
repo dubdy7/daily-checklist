@@ -6,7 +6,7 @@ if(!globalThis.crypto)globalThis.crypto=webcrypto;
 function fixture(){
  let view={tab:'today',dialogs:[]},position=0;const entries=[];
  const host=new EventTarget();host.document=new EventTarget();host.navigator={standalone:true};host.matchMedia=()=>({matches:false});
- host.history={state:null,replaceState(s){this.state=structuredClone(s);entries[position]=this.state;},pushState(s){position++;entries.splice(position);entries[position]=structuredClone(s);this.state=entries[position];},back(){if(!position)return;position--;this.state=entries[position];queueMicrotask(()=>{const event=new Event('popstate');event.state=this.state;host.dispatchEvent(event);});}};
+ host.history={state:null,replaceState(s){this.state=structuredClone(s);entries[position]=this.state;},pushState(s){position++;entries.splice(position);entries[position]=structuredClone(s);this.state=entries[position];},back(){this.go(-1);},go(delta){if(position+delta<0||position+delta>=entries.length)return;position+=delta;this.state=entries[position];queueMicrotask(()=>{const event=new Event('popstate');event.state=this.state;host.dispatchEvent(event);});}};
  const navigation=createNavigation({read:()=>view,restore:value=>{view=value;},host});
  return {navigation,host,get view(){return view;},set(value){view=value;navigation.sync();},get count(){return entries.length;}};
 }
