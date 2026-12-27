@@ -16,14 +16,15 @@ test('task names render as text and the page fits narrow screens',async({page})=
 test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewportSize({width:320,height:740});await ready(page);await page.getByRole('button',{name:'할 일 추가',exact:true}).click();await page.locator('select[name="repeat"]').selectOption('custom');expect(await page.locator('#task-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);await page.locator('.day-options label').first().click();await expect(page.locator('[name="days"][value="0"]')).toBeChecked();});
 
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
+  test.skip(process.env.GITHUB_EVENT_NAME==='pull_request','Draft code is not published to GitHub Pages yet.');
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.4.0');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.5.0');},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.4.0');
+  await expect(page.locator('.app-version')).toHaveText('1.5.0');
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
@@ -98,3 +99,32 @@ test('weekly streak screen fits narrow viewports and respects reduced motion',as
 });
 
 test('settings opens from the top right without changing the selected tab',async({page})=>{await ready(page);await nav(page,'연속');await expect(page.locator('.bottom-nav [data-tab]')).toHaveCount(3);await expect(page.locator('.bottom-nav')).not.toContainText('설정');await page.getByRole('button',{name:'설정',exact:true}).click();await expect(page.getByRole('dialog',{name:'설정',exact:true})).toBeVisible();await expect(page.locator('#settings-dialog')).toContainText('백업');await expect(page.locator('[data-tab="streak"]')).toHaveAttribute('aria-current','page');await page.getByRole('button',{name:'설정 닫기',exact:true}).click();await expect(page.locator('#settings-dialog')).not.toBeVisible();await expect(page.getByRole('heading',{name:'연속',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'설정',exact:true})).toBeFocused();await page.getByRole('button',{name:'설정',exact:true}).click();await page.keyboard.press('Escape');await expect(page.locator('#settings-dialog')).not.toBeVisible();});
+
+async function mockPush(page,permission='granted'){
+ const key=Buffer.concat([Buffer.from([4]),Buffer.alloc(64,1)]).toString('base64url'),requests=[];
+ page.on('request',request=>{if(request.url().startsWith('http://127.0.0.1:4174/')&&request.method()==='POST')requests.push({operation:new URL(request.url()).searchParams.get('op'),body:request.postDataJSON(),auth:request.headers().authorization});});
+ await page.addInitScript(({permission,key})=>{
+  Object.defineProperty(window,'Notification',{configurable:true,value:{permission}});
+  if(!window.PushManager)window.PushManager=class PushManager{};
+  Object.defineProperty(navigator,'standalone',{configurable:true,value:true});
+  let subscription=null;
+  const manager={getSubscription:async()=>subscription,subscribe:async()=>{if(permission!=='granted')throw new Error('Permission denied');subscription={options:{applicationServerKey:new Uint8Array(65).buffer},toJSON:()=>({endpoint:'https://web.push.apple.com/test-only',keys:{p256dh:key,auth:'AgICAgICAgICAgICAgICAg'}}),unsubscribe:async()=>{subscription=null;return true;}};return subscription;}};
+  Object.defineProperty(ServiceWorkerRegistration.prototype,'pushManager',{configurable:true,get:()=>manager});
+ },{permission,key});
+ await page.route('**/push-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:4174/.netlify/functions/push-api'}}));
+ return requests;
+}
+test('push enrollment, completion sync, test send and disabling work without exporting credentials',async({page})=>{
+ const requests=await mockPush(page);await ready(page);await add(page,'개인 할 일 이름');await nav(page,'설정');
+ await page.locator('#push-code').fill('test-enrollment-code-1234');await page.getByRole('button',{name:'알림 켜기',exact:true}).click();
+ await expect(page.locator('#push-status')).toHaveText('알림 켜짐');
+ const registered=requests.find(r=>r.operation==='register');expect(registered.body.complete).toBe(false);expect(registered.auth).toMatch(/^Bearer [A-Za-z0-9_-]{43}$/);expect(JSON.stringify(registered.body)).not.toContain('개인 할 일 이름');
+ await page.getByRole('button',{name:'테스트 알림',exact:true}).click();await expect.poll(()=>requests.some(r=>r.operation==='test')).toBe(true);
+ const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'내보내기',exact:true}).click();const backup=await fs.readFile(await (await downloaded).path(),'utf8');expect(backup).not.toContain(registered.auth.slice(7));expect(backup).not.toContain('web.push.apple.com');
+ await nav(page,'오늘');await page.getByRole('button',{name:'개인 할 일 이름',exact:true}).click();
+ await expect.poll(()=>requests.some(r=>r.operation==='sync'&&r.body.complete===true)).toBe(true);
+ await nav(page,'설정');await page.getByRole('button',{name:'알림 끄기',exact:true}).click();await expect(page.locator('#push-status')).toHaveText('알림 꺼짐');expect(requests.some(r=>r.operation==='unsubscribe')).toBe(true);
+});
+test('denied notification permission shows recovery instructions without pretending to enable push',async({page})=>{
+ const requests=await mockPush(page,'denied');await ready(page);await nav(page,'설정');await expect(page.locator('.push-section')).toContainText('알림을 허용해 주세요.');await expect(page.getByRole('button',{name:'알림 켜기',exact:true})).toHaveCount(0);expect(requests.some(r=>r.operation==='register')).toBe(false);
+});
