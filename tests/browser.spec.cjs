@@ -17,13 +17,13 @@ test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewport
 
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.3.0');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.3.1');},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.3.0');
+  await expect(page.locator('.app-version')).toHaveText('1.3.1');
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
@@ -85,6 +85,8 @@ test('streak tab has a blue flame and seven automatic weekday circles',async({pa
  await page.getByRole('button',{name:'일요일 할 일',exact:true}).click();
  await nav(page,'연속');await expect(page.locator('.week-day.complete')).toHaveCount(0);
  await expect(page.locator('.flame.active')).toHaveCount(0);
+ expect(await page.locator('.flame-shape').evaluate(el=>getComputedStyle(el).animationName)).toBe('blue-flame');
+ expect(await page.locator('.flame-inner').evaluate(el=>getComputedStyle(el).animationName)).toBe('blue-glow');
 });
 test('weekly streak screen fits narrow viewports and respects reduced motion',async({page})=>{
  await page.clock.install({time:new Date('2026-12-28T03:00:00Z')});
