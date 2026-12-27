@@ -1,5 +1,6 @@
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs/promises');
+const {version}=require('../package.json');
 async function add(page,title,repeat='daily',date){await page.getByRole('button',{name:'할 일 추가',exact:true}).click();await page.locator('input[name="title"]').fill(title);await page.locator('select[name="repeat"]').selectOption(repeat);if(date)await page.locator('input[name="date"]').fill(date);await page.getByRole('button',{name:'저장하기',exact:true}).click();await expect(page.locator('#task-dialog')).not.toBeVisible();}
 async function ready(page){await page.goto('/');await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();}
 async function nav(page,name){if(name==='설정'){if(!await page.locator('#settings-dialog').isVisible())await page.getByRole('button',{name:'설정',exact:true}).click();return;}if(await page.locator('#settings-dialog').isVisible())await page.getByRole('button',{name:'설정 닫기',exact:true}).click();await page.getByRole('button',{name,exact:true}).click();}
@@ -18,13 +19,13 @@ test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewport
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
   test.skip(process.env.GITHUB_EVENT_NAME==='pull_request','Draft code is not published to GitHub Pages yet.');
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.6.1');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes(version);},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.6.1');
+  await expect(page.locator('.app-version')).toHaveText(version);
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
@@ -171,4 +172,27 @@ test('plan editor rejects an empty schedule and fits narrow screens',async({page
  await page.locator('[name="plan-title"]').fill('<img src=x onerror=alert(1)>');await page.locator('[name="plan-end"]').fill('2026-12-27');await page.getByRole('button',{name:'2026-12-27 포함됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('#plan-form-error')).toContainText('하루 이상');
  expect(await page.locator('#plan-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
  await page.getByRole('button',{name:'2026-12-27 제외됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('.plan-detail h1')).toHaveText('<img src=x onerror=alert(1)>');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('eTL preset starts December 28 and repeated imports keep existing tasks',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});
+ await ready(page);await add(page,'기존 할 일');await nav(page,'계획');
+ await page.getByRole('button',{name:'eTL 수강 계획 추가',exact:true}).click();
+ await expect(page.locator('.plan-card')).toHaveCount(5);
+ await expect(page.locator('.plan-card').first()).toContainText('2026.12.28 – 2027.02.05');
+ await page.getByRole('button',{name:'eTL 수강 계획 추가',exact:true}).click();
+ await expect(page.locator('.plan-card')).toHaveCount(5);
+ await nav(page,'오늘');await expect(page.locator('.task-row')).toHaveCount(1);
+ await page.getByRole('button',{name:'다음 날짜',exact:true}).click();
+ await expect(page.locator('.task-row')).toHaveCount(6);
+ await page.reload();await nav(page,'계획');await expect(page.locator('.plan-card')).toHaveCount(5);
+});
+
+test('eTL import link adds five plans without replacing existing completion',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-28T03:00:00Z')});
+ await ready(page);await add(page,'기존 기록');await page.getByRole('button',{name:'기존 기록',exact:true}).click();
+ await page.goto('/#etl-2027');await expect(page.locator('.plan-card')).toHaveCount(5);
+ await nav(page,'오늘');await expect(page.getByRole('button',{name:'기존 기록',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.task-row')).toHaveCount(6);
+ await page.goto('/#etl-2027');await expect(page.locator('.plan-card')).toHaveCount(5);
 });
