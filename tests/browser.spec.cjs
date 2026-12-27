@@ -18,13 +18,13 @@ test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewport
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
   test.skip(process.env.GITHUB_EVENT_NAME==='pull_request','Draft code is not published to GitHub Pages yet.');
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.6.0');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.6.1');},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.6.0');
+  await expect(page.locator('.app-version')).toHaveText('1.6.1');
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
