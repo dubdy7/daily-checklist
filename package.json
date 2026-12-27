@@ -1,2 +1,3 @@
-{"name":"haru-daily-checklist","version":"1.8.0","private":true,"type":"module","scripts":{"test":"node tools/build-worker.mjs --check && node --test tests/core.test.js tests/plans.test.js tests/rollover.test.js tests/etl-plan.test.js tests/navigation.test.js tests/push-plan.test.js push-server/tests/service.test.js","serve":"python3 -m http.server 4173 --bind 127.0.0.1"}}
+{"name":"haru-daily-checklist","version":"1.8.1","private":true,"type":"module","scripts":{"test":"node tools/build-worker.mjs --check && node --test tests/core.test.js tests/plans.test.js tests/rollover.test.js tests/navigation.test.js tests/push-plan.test.js push-server/tests/service.test.js","serve":"python3 -m http.server 4173 --bind 127.0.0.1"}}
+
 

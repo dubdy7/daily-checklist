@@ -2,7 +2,6 @@ import {WEEK,dayKey,parseDay,validDay,shiftDay,freshState,versionAt,itemsFor,rev
 import {openStore,loadState,changeState} from './storage.js';
 import {PushClient} from './push-client.js';
 import {createPlans} from './plans-ui.js';
-import {addEtlPlan} from './etl-plan.js';
 import {createNavigation} from './navigation.js';
 let navigation;
 const $=s=>document.querySelector(s);
@@ -65,7 +64,7 @@ function renderSettings(){
  settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.8.0</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.8.1</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -86,15 +85,7 @@ async function toggleRecord(id,key){
  const saved=await mutate(s=>{const item=itemsFor(s,key,today).find(t=>t.id===id);if(!item)return;const marks=s.records[key]||{};if(marks[id])delete marks[id];else marks[id]={title:item.title,category:item.category};if(Object.keys(marks).length)s.records[key]=marks;else delete s.records[key];});
  const current=streakFor(state,today);if(saved&&key===today&&!wasComplete&&current.completedToday)toast(`연속 ${current.count}일 성공`);
 }
-async function applyEtlPlan(){
- while(busy)await new Promise(resolve=>setTimeout(resolve,25));
- let added=0;
- const ok=await mutate(s=>{added=addEtlPlan(s);});
- if(ok){tab='plans';render();toast(added?'12월 28일 시작 · eTL 강의 계획 '+added+'개를 추가했습니다.':'eTL 강의 계획이 이미 추가되어 있습니다.');}
- return ok;
-}
 async function action(name,id){
- if(name==='add-etl')return applyEtlPlan();
  if(name==='push-enable')return pushClient.enable($('#push-code')?.value);
  if(name==='push-test')return pushClient.test();
  if(name==='push-disable')return pushClient.disable();
@@ -171,5 +162,6 @@ function restoreNavigation(view){
  render();
  for(const id of view.dialogs){const box=document.getElementById(id);if(box&&!box.open)box.showModal();}
 }
-try{await openStore();state=await loadState();render();navigation=createNavigation({read:navigationView,restore:restoreNavigation});new MutationObserver(()=>navigation.sync()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});if(location.hash==='#etl-2027'){if(await applyEtlPlan())history.replaceState(history.state,'',location.pathname+location.search);}window.addEventListener('hashchange',()=>{if(location.hash==='#etl-2027')applyEtlPlan().then(ok=>{if(ok)history.replaceState(history.state,'',location.pathname+location.search);}).catch(report);});setupWorker();pushClient.init();checkReminder();}catch(error){console.error(error);main.innerHTML=heading('저장소를 열 수 없습니다')+'<div class="section-card"><h2>다시 열어 주세요</h2><p>일반 사파리 창 또는 홈 화면에 추가한 앱에서 실행해 주세요. 기기 저장 공간이 부족하다면 공간을 확보해 주세요. 기존 사이트 데이터를 삭제하기 전에는 백업 파일이 있는지 확인해 주세요.</p><button class="button" onclick="location.reload()">다시 시도</button></div>';}
+try{await openStore();state=await loadState();render();navigation=createNavigation({read:navigationView,restore:restoreNavigation});new MutationObserver(()=>navigation.sync()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});setupWorker();pushClient.init();checkReminder();}catch(error){console.error(error);main.innerHTML=heading('저장소를 열 수 없습니다')+'<div class="section-card"><h2>다시 열어 주세요</h2><p>일반 사파리 창 또는 홈 화면에 추가한 앱에서 실행해 주세요. 기기 저장 공간이 부족하다면 공간을 확보해 주세요. 기존 사이트 데이터를 삭제하기 전에는 백업 파일이 있는지 확인해 주세요.</p><button class="button" onclick="location.reload()">다시 시도</button></div>';}
+
 

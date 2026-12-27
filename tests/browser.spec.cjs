@@ -174,34 +174,13 @@ test('plan editor rejects an empty schedule and fits narrow screens',async({page
  await page.getByRole('button',{name:'2026-12-27 제외됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('.plan-detail h1')).toHaveText('<img src=x onerror=alert(1)>');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
-test('eTL preset starts December 28 and repeated imports keep existing tasks',async({page})=>{
- await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});
- await ready(page);await add(page,'기존 할 일');await nav(page,'계획');
- await page.getByRole('button',{name:'eTL 수강 계획 추가',exact:true}).click();
- await expect(page.locator('.plan-card')).toHaveCount(5);
- await expect(page.locator('.plan-card').first()).toContainText('2026.12.28 – 2027.02.05');
- await page.getByRole('button',{name:'eTL 수강 계획 추가',exact:true}).click();
- await expect(page.locator('.plan-card')).toHaveCount(5);
- await nav(page,'오늘');await expect(page.locator('.task-row')).toHaveCount(1);
- await page.getByRole('button',{name:'다음 날짜',exact:true}).click();
- await expect(page.locator('.task-row')).toHaveCount(6);
- await page.reload();await nav(page,'계획');await expect(page.locator('.plan-card')).toHaveCount(5);
-});
-
-test('eTL import link adds five plans without replacing existing completion',async({page})=>{
- await page.clock.install({time:new Date('2026-12-28T03:00:00Z')});
- await ready(page);await add(page,'기존 기록');await page.getByRole('button',{name:'기존 기록',exact:true}).click();
- await page.goto('/#etl-2027');await expect(page.locator('.plan-card')).toHaveCount(5);
- await nav(page,'오늘');await expect(page.getByRole('button',{name:'기존 기록',exact:true})).toHaveAttribute('aria-pressed','true');
- await expect(page.locator('.task-row')).toHaveCount(6);
- await page.goto('/#etl-2027');await expect(page.locator('.plan-card')).toHaveCount(5);
-});
-
 test('browser back returns from plan details and dismisses settings without losing records',async({page})=>{
  await ready(page);await add(page,'유지할 기록');await page.getByRole('button',{name:'유지할 기록',exact:true}).click();
- await nav(page,'계획');await page.getByRole('button',{name:'eTL 수강 계획 추가',exact:true}).click();
+ await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).click();
+ await page.locator('[name="plan-title"]').fill('직접 만든 계획');await page.getByRole('button',{name:'계획 저장',exact:true}).click();
+ await page.getByRole('button',{name:'계획 목록',exact:false}).click();
  await page.locator('.plan-card').first().click();await expect(page.locator('.plan-detail')).toBeVisible();
- await page.goBack();await expect(page.locator('.plan-card')).toHaveCount(5);
+ await page.goBack();await expect(page.locator('.plan-card')).toHaveCount(1);
  await nav(page,'설정');await expect(page.locator('#settings-dialog')).toBeVisible();await page.goBack();await expect(page.locator('#settings-dialog')).not.toBeVisible();
  await nav(page,'오늘');await expect(page.getByRole('button',{name:'유지할 기록',exact:true})).toHaveAttribute('aria-pressed','true');
 });
@@ -238,3 +217,4 @@ test('period workload stays fixed while missed days move the end, including afte
  await context.setOffline(true);await page.reload();await nav(page,'계획');await expect(page.locator('.plan-card')).toContainText('2027.01.04');await expect(page.locator('.plan-card')).toContainText('0 / 3일 완료');
  await context.setOffline(false);
 });
+

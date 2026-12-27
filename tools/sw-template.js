@@ -1,8 +1,8 @@
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
-const VERSION='1.8.0';
+const VERSION='1.8.1';
 const PREFIX='haru-daily-checklist-'+new URL(self.registration.scope).pathname+'-';
 const CACHE=PREFIX+VERSION;
-const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./etl-plan.js','./navigation.js','./core.js','./storage.js','./migrations.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
+const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./navigation.js','./core.js','./storage.js','./migrations.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))));});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const name of await caches.keys())if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);await self.clients.claim();})());});
 self.addEventListener('message',event=>{if(event.data?.type==='APPLY_UPDATE')self.skipWaiting();});
@@ -26,4 +26,5 @@ self.addEventListener('notificationclick',event=>{event.notification.close();eve
  for(const client of windows)if(client.url.startsWith(self.registration.scope)){client.postMessage({type:'OPEN_TODAY'});return client.focus();}
  return self.clients.openWindow(self.registration.scope);
 })());});
+
 
