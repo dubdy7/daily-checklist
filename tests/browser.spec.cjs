@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const fs=require('node:fs/promises');
 async function add(page,title,repeat='daily',date){await page.getByRole('button',{name:'할 일 추가',exact:true}).click();await page.locator('input[name="title"]').fill(title);await page.locator('select[name="repeat"]').selectOption(repeat);if(date)await page.locator('input[name="date"]').fill(date);await page.getByRole('button',{name:'저장하기',exact:true}).click();await expect(page.locator('#task-dialog')).not.toBeVisible();}
 async function ready(page){await page.goto('/');await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();}
-async function nav(page,name){await page.getByRole('button',{name,exact:true}).click();}
+async function nav(page,name){if(name==='설정'){if(!await page.locator('#settings-dialog').isVisible())await page.getByRole('button',{name:'설정',exact:true}).click();return;}if(await page.locator('#settings-dialog').isVisible())await page.getByRole('button',{name:'설정 닫기',exact:true}).click();await page.getByRole('button',{name,exact:true}).click();}
 test('task creation, completion, reload, and records',async({page})=>{await ready(page);await add(page,'매일 책 10쪽 읽기');const check=page.getByRole('button',{name:'매일 책 10쪽 읽기',exact:true});await check.click();await expect(check).toHaveAttribute('aria-pressed','true');await page.reload();await expect(check).toHaveAttribute('aria-pressed','true');await nav(page,'기록');await expect(page.locator('.history-row')).toContainText('매일 책 10쪽 읽기');await expect(page.locator('.record-summary')).toContainText('1 / 1 완료');});
 test('selected weekdays require at least one selection',async({page})=>{await ready(page);await page.getByRole('button',{name:'할 일 추가',exact:true}).click();await page.locator('input[name="title"]').fill('주간 운동');await page.locator('select[name="repeat"]').selectOption('custom');await page.getByRole('button',{name:'저장하기',exact:true}).click();await expect(page.locator('#form-error')).toContainText('요일을 하나 이상');await page.locator('.day-options label').first().click();await page.getByRole('button',{name:'저장하기',exact:true}).click();await expect(page.locator('#task-dialog')).not.toBeVisible();});
 test('future one-off task cannot be completed early',async({page})=>{await ready(page);const tomorrow=await page.evaluate(async()=>{const c=await import('/core.js');return c.shiftDay(c.dayKey(),1);});await add(page,'내일 서류 확인','once',tomorrow);await page.getByRole('button',{name:'다음 날짜',exact:true}).click();await expect(page.getByRole('button',{name:'내일 서류 확인',exact:true})).toBeDisabled();});
@@ -17,13 +17,13 @@ test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewport
 
 test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
   test.setTimeout(90000);
-  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.3.1');},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const response=await page.request.get('https://dubdy7.github.io/daily-checklist/app.js',{headers:{'Cache-Control':'no-cache'}});return (await response.text()).includes('1.4.0');},{timeout:60000}).toBe(true);
   await page.goto('https://dubdy7.github.io/daily-checklist/');
   await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
   await add(page,'배포 확인용 기록');
   await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
   await nav(page,'설정');
-  await expect(page.locator('.app-version')).toHaveText('1.3.1');
+  await expect(page.locator('.app-version')).toHaveText('1.4.0');
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await nav(page,'오늘');
@@ -96,3 +96,5 @@ test('weekly streak screen fits narrow viewports and respects reduced motion',as
  await page.emulateMedia({reducedMotion:'reduce'});
  expect(await page.locator('.flame-shape').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
 });
+
+test('settings opens from the top right without changing the selected tab',async({page})=>{await ready(page);await nav(page,'연속');await expect(page.locator('.bottom-nav [data-tab]')).toHaveCount(3);await expect(page.locator('.bottom-nav')).not.toContainText('설정');await page.getByRole('button',{name:'설정',exact:true}).click();await expect(page.getByRole('dialog',{name:'설정',exact:true})).toBeVisible();await expect(page.locator('#settings-dialog')).toContainText('백업');await expect(page.locator('[data-tab="streak"]')).toHaveAttribute('aria-current','page');await page.getByRole('button',{name:'설정 닫기',exact:true}).click();await expect(page.locator('#settings-dialog')).not.toBeVisible();await expect(page.getByRole('heading',{name:'연속',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'설정',exact:true})).toBeFocused();await page.getByRole('button',{name:'설정',exact:true}).click();await page.keyboard.press('Escape');await expect(page.locator('#settings-dialog')).not.toBeVisible();});

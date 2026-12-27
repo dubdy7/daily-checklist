@@ -5,9 +5,9 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 let state=freshState(),selected=dayKey(),today=dayKey(),tab='today',month=selected.slice(0,7),busy=false,registration,offlineReady=false,backupCandidate=null;
 let lastReminderAt=0,lastReminderDay='';
 let channel;try{channel=new BroadcastChannel('haru-daily-checklist');}catch{}
-const main=$('#main'),form=$('#task-form'),dialog=$('#task-dialog');
+const main=$('#main'),form=$('#task-form'),dialog=$('#task-dialog'),settingsDialog=$('#settings-dialog'),settingsContent=$('#settings-content');
 const fullDate=key=>new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(parseDay(key));
-function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200);}
+function toast(message){const host=$('#confirm-dialog').open?$('#confirm-dialog'):dialog.open?dialog:settingsDialog.open?settingsDialog:document.body;host.append($('#toast'));$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200);}
 function report(error){console.error(error);toast(error.name==='QuotaExceededError'?'저장 공간이 부족합니다. 백업 후 기기 공간을 확보해 주세요.':'저장하지 못했습니다. '+(error.message||'다시 시도해 주세요.'));}
 async function mutate(fn){if(busy)return false;busy=true;try{state=await changeState(fn);channel?.postMessage('changed');render();return true;}catch(e){report(e);return false;}finally{busy=false;}}
 function heading(title){return `<div class="page-heading"><h1>${title}</h1></div>`;}
@@ -15,7 +15,8 @@ function dateBar(){return `<div class="date-bar"><button class="icon-button" dat
 function render(){
  
  for(const button of document.querySelectorAll('[data-tab]')){if(button.dataset.tab===tab)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
- if(tab==='today')renderToday();else if(tab==='streak')renderStreak();else if(tab==='history')renderHistory();else renderSettings();
+ if(tab==='today')renderToday();else if(tab==='streak')renderStreak();else renderHistory();
+ if(settingsDialog.open)renderSettings();
 }
 function renderToday(){
  const items=itemsFor(state,selected),done=items.filter(t=>t.done).length,percent=items.length?Math.round(done/items.length*100):0;
@@ -53,10 +54,10 @@ function renderHistory(){
 function storageStatus(){return offlineReady?'오프라인 사용 준비 완료':navigator.onLine?'오프라인 사용 준비 중':'오프라인 · 준비 상태를 확인해 주세요';}
 function renderSettings(){
  const archived=state.tasks.filter(t=>!versionAt(t,today)?.active);
- main.innerHTML=heading('설정')+
+ settingsContent.innerHTML=
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.3.1</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.4.0</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -66,7 +67,7 @@ function openTask(id){
 }
 function repeatFields(){$('#weekdays').hidden=form.elements.repeat.value!=='custom';$('#once-label').hidden=form.elements.repeat.value!=='once';form.elements.date.required=form.elements.repeat.value==='once';}
 function confirmAction(title,message,button='계속'){return new Promise(resolve=>{const box=$('#confirm-dialog');$('#confirm-title').textContent=title;$('#confirm-message').textContent=message;$('#confirm-ok').textContent=button;box.showModal();let settled=false;function finish(value){if(settled)return;settled=true;box.close();$('#confirm-ok').onclick=null;$('#confirm-cancel').onclick=null;box.removeEventListener('cancel',cancel);resolve(value);}function cancel(e){e.preventDefault();finish(false);}$('#confirm-ok').onclick=()=>finish(true);$('#confirm-cancel').onclick=()=>finish(false);box.addEventListener('cancel',cancel);});}
-function downloadBackup(data,prefix='haru-backup') {const blob=new Blob([makeBackup(data)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`${prefix}-${dayKey()}-${Date.now()}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+function downloadBackup(data,prefix='haru-backup') {const blob=new Blob([makeBackup(data)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`${prefix}-${dayKey()}-${Date.now()}.json`;(settingsDialog.open?settingsDialog:document.body).append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 async function exportBackup(){try{const current=await loadState();downloadBackup(current);await mutate(s=>{s.lastBackup=new Date().toISOString();});toast('백업 파일을 내보냈어요. 파일 저장을 확인해 주세요.');}catch(e){report(e);}}
 async function archive(id){const task=state.tasks.find(t=>t.id===id);if(!task)return;const v=versionAt(task,today);if(!v)return;if(!await confirmAction('보관할까요?','오늘부터 숨깁니다. 지난 기록은 유지됩니다.','보관하기'))return;
  const ok=await mutate(s=>{const t=s.tasks.find(t=>t.id===id);const latest=versionAt(t,today);revise(t,{...latest,from:today,active:false});});if(ok){dialog.close();toast('보관했습니다.');}}
@@ -83,24 +84,28 @@ async function action(name,id){
  if(name==='open-day'){tab='today';render();return;}
  if(name==='export')return exportBackup();if(name==='import')return $('#backup-file').click();
  if(name==='update')return applyUpdate();
- if(name==='check-update'){if(!navigator.onLine){toast('업데이트 확인에는 인터넷이 필요해요.');return;}try{if(!registration){await setupWorker();}await registration?.update();toast(registration?.waiting?'새 버전이 준비됐어요.':'업데이트를 확인했어요. 새 버전이 있으면 표시됩니다.');if(tab==='settings')render();}catch{toast('업데이트를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.');}return;}
+ if(name==='check-update'){if(!navigator.onLine){toast('업데이트 확인에는 인터넷이 필요해요.');return;}try{if(!registration){await setupWorker();}await registration?.update();toast(registration?.waiting?'새 버전이 준비됐어요.':'업데이트를 확인했어요. 새 버전이 있으면 표시됩니다.');if(settingsDialog.open)renderSettings();}catch{toast('업데이트를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.');}return;}
  if(name==='confirm-import'){
   if(!backupCandidate)return;const candidate=backupCandidate;
   if(!await confirmAction('백업으로 복원할까요?',`현재 기록을 선택한 파일로 교체합니다.\n할 일 ${candidate.tasks.length}개 · 체크 기록 ${Object.keys(candidate.records).length}일\n\n현재 기록도 교체 직전에 복구용 파일로 내보냅니다. 파일을 보관해 주세요.`,'기록 복원'))return;
   const ok=await mutate(s=>{downloadBackup(s,'haru-before-restore');return structuredClone(candidate);});if(ok){backupCandidate=null;selected=today;toast('백업에서 기록을 복원했어요.');}return;
  }
 }
-main.addEventListener('click',e=>{
+function onContentClick(e){
  const streakDay=e.target.closest('[data-streak-day]');if(streakDay){selected=streakDay.dataset.streakDay;tab='today';render();return;}
  const day=e.target.closest('[data-day]');if(day){selected=day.dataset.day;render();return;}
  const button=e.target.closest('[data-action]');if(button)Promise.resolve(action(button.dataset.action,button.dataset.id)).catch(report);
-});
-main.addEventListener('change',async e=>{
+}
+async function onContentChange(e){
  if(e.target.id==='jump-date'&&validDay(e.target.value)){selected=e.target.value;render();}
  if(e.target.id==='backup-file'){
   const file=e.target.files[0];if(!file)return;try{if(file.size>10*1024*1024)throw new Error('백업 파일은 10MB 이하만 가져올 수 있어요.');backupCandidate=readBackup(await file.text());await action('confirm-import');}catch(error){toast(error.message);}finally{backupCandidate=null;if($('#backup-file'))$('#backup-file').value='';}
  }
-});
+}
+for(const content of [main,settingsContent]){content.addEventListener('click',onContentClick);content.addEventListener('change',onContentChange);}
+$('#open-settings').addEventListener('click',()=>{renderSettings();if(!settingsDialog.open)settingsDialog.showModal();});
+$('#close-settings').addEventListener('click',()=>settingsDialog.close());
+settingsDialog.addEventListener('close',()=>{if($('#toast').parentElement===settingsDialog){document.body.append($('#toast'));$('#toast').classList.remove('show');}});
 for(const button of document.querySelectorAll('[data-tab]'))button.addEventListener('click',()=>{tab=button.dataset.tab;if(tab==='history'){month=selected.slice(0,7);}render();window.scrollTo({top:0});});
 $('#close-dialog').addEventListener('click',()=>dialog.close());$('#archive-task').addEventListener('click',()=>archive(form.elements.id.value).catch(report));form.elements.repeat.addEventListener('change',repeatFields);
 form.addEventListener('submit',async e=>{
@@ -114,7 +119,7 @@ channel?.addEventListener('message',async()=>{try{state=await loadState();render
 function checkDate(){const next=dayKey();if(next!==today){if(selected===today)selected=next;today=next;render();}}
 function checkReminder(){
  checkDate();
- if(tab!=='today'||selected!==today||document.visibilityState!=='visible'||dialog.open||$('#confirm-dialog').open)return;
+ if(tab!=='today'||selected!==today||document.visibilityState!=='visible'||dialog.open||settingsDialog.open||$('#confirm-dialog').open)return;
  const reminder=reminderFor(state),now=Date.now();
  // Quiet in-app reminders only: at most once per 30 minutes while visible.
  if(reminder.due&&(lastReminderDay!==today||now-lastReminderAt>=30*60*1000)){
@@ -124,12 +129,12 @@ function checkReminder(){
 }
 setInterval(checkReminder,30000);
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'){checkDate();try{state=await loadState();render();checkReminder();}catch(e){report(e);}}});
-async function refreshOfflineStatus(){try{const ready=await navigator.serviceWorker.ready;const names=await caches.keys();offlineReady=!!ready.active&&names.some(n=>n.startsWith('haru-daily-checklist-'+new URL(ready.scope).pathname+'-'));}catch{offlineReady=false;}if(tab==='settings')render();}
+async function refreshOfflineStatus(){try{const ready=await navigator.serviceWorker.ready;const names=await caches.keys();offlineReady=!!ready.active&&names.some(n=>n.startsWith('haru-daily-checklist-'+new URL(ready.scope).pathname+'-'));}catch{offlineReady=false;}if(settingsDialog.open)renderSettings();}
 async function setupWorker(){
  if(!('serviceWorker' in navigator))return;
- try{registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});refreshOfflineStatus();registration.addEventListener('updatefound',()=>{const worker=registration.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed'){refreshOfflineStatus();if(navigator.serviceWorker.controller)toast('새 버전이 준비됐어요. 설정에서 적용할 수 있어요.');}});});if(registration.waiting&&tab==='settings')render();}catch(e){console.warn('Offline setup:',e);if(tab==='settings')render();}
+ try{registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});refreshOfflineStatus();registration.addEventListener('updatefound',()=>{const worker=registration.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed'){refreshOfflineStatus();if(navigator.serviceWorker.controller)toast('새 버전이 준비됐어요. 설정에서 적용할 수 있어요.');}});});if(registration.waiting&&settingsDialog.open)renderSettings();}catch(e){console.warn('Offline setup:',e);if(settingsDialog.open)renderSettings();}
 }
 let hadController=!!navigator.serviceWorker?.controller;
 navigator.serviceWorker?.addEventListener('controllerchange',()=>{if(hadController)location.reload();else{hadController=true;refreshOfflineStatus();}});
-window.addEventListener('online',()=>{if(tab==='settings')render();});window.addEventListener('offline',()=>{if(tab==='settings')render();});
+window.addEventListener('online',()=>{if(settingsDialog.open)renderSettings();});window.addEventListener('offline',()=>{if(settingsDialog.open)renderSettings();});
 try{await openStore();state=await loadState();render();setupWorker();checkReminder();}catch(error){console.error(error);main.innerHTML=heading('저장소를 열 수 없습니다')+'<div class="section-card"><h2>다시 열어 주세요</h2><p>일반 사파리 창 또는 홈 화면에 추가한 앱에서 실행해 주세요. 기기 저장 공간이 부족하다면 공간을 확보해 주세요. 기존 사이트 데이터를 삭제하기 전에는 백업 파일이 있는지 확인해 주세요.</p><button class="button" onclick="location.reload()">다시 시도</button></div>';}
