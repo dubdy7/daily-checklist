@@ -43,6 +43,7 @@ export function createPlans({main,getState,mutate,toast,toggle,onNavigate=()=>{}
  function readDraft(){
   if(!draft)return;
   draft.title=modal.querySelector('[name=plan-title]').value;draft.kind=modal.querySelector('[name=plan-kind]').value;draft.start=modal.querySelector('[name=plan-start]').value;draft.end=modal.querySelector('[name=plan-end]').value;
+  draft.color=modal.querySelector('[name=plan-custom-color]').value.toLowerCase();
  }
  function drawExclusions(){
   const eligible=key=>validDay(draft.start)&&key>=draft.start;
@@ -89,12 +90,19 @@ export function createPlans({main,getState,mutate,toast,toggle,onNavigate=()=>{}
  function click(event){const button=event.target.closest('[data-plan-action]');if(!button)return false;handle(button.dataset.planAction,button).catch(error=>toast(error.message));return true;}
  modal.addEventListener('click',click);
  modal.addEventListener('submit',event=>save(event).catch(error=>{modal.querySelector('#plan-form-error').textContent=error.message;}));
+ function syncColor(event){
+  if(!['plan-color','plan-custom-color'].includes(event.target.name))return;
+  draft.color=event.target.value.toLowerCase();
+  modal.querySelector('[name=plan-custom-color]').value=draft.color;
+  for(const radio of modal.querySelectorAll('[name=plan-color]'))radio.checked=radio.value===draft.color;
+  drawExclusions();
+ }
+ modal.addEventListener('input',syncColor);
  modal.addEventListener('change',event=>{
   readDraft();
   if(event.target.name==='plan-kind'){const label=modal.querySelector('#plan-end-label');label.hidden=draft.kind==='daily';modal.querySelector('[name=plan-end]').required=draft.kind==='period';}
   if(event.target.name==='plan-start'){editorMonth=monthOf(validDay(draft.start)?draft.start:dayKey());modal.querySelector('[name=plan-end]').min=draft.start;}
-  if(event.target.name==='plan-color'){draft.color=event.target.value;modal.querySelector('[name=plan-custom-color]').value=draft.color;}
-  if(event.target.name==='plan-custom-color'){draft.color=event.target.value;for(const radio of modal.querySelectorAll('[name=plan-color]'))radio.checked=radio.value===draft.color;}
+  syncColor(event);
   drawExclusions();
  });
  return {render,click,open,getView:()=>({filter,detailId,detailMonth}),setView:view=>{filter=view.filter;detailId=view.detailId;detailMonth=view.detailMonth;},hasOpenDialog:()=>modal.open};

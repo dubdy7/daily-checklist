@@ -183,7 +183,7 @@ function pushMessage(state,payload,key=dayKey()){
 }
 
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
-const VERSION='1.8.2';
+const VERSION='1.8.3';
 const PREFIX='haru-daily-checklist-'+new URL(self.registration.scope).pathname+'-';
 const CACHE=PREFIX+VERSION;
 const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./navigation.js','./core.js','./storage.js','./migrations.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];

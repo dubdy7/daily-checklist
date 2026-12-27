@@ -235,3 +235,34 @@ test('today shortcuts sit beside the heading and restore the current history mon
  await expect(page.locator('.record-summary')).toContainText('1 / 1 완료');await expect(page.locator('.history-row')).toContainText('유지할 체크');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+
+test('plan color persists after edits and reloads, including a custom picker without change',async({page})=>{
+ await ready(page);await nav(page,'계획');
+ await page.getByRole('button',{name:'＋ 계획 추가',exact:true}).click();
+ await page.locator('[name=plan-title]').fill('색상 저장 확인');
+ await page.locator('[name=plan-kind]').selectOption('daily');
+ await page.locator('.plan-colors label').filter({has:page.locator('[value="#15803d"]')}).click();
+ await page.getByRole('button',{name:'계획 저장',exact:true}).click();
+ await nav(page,'오늘');
+ const row=page.locator('.planned-task');
+ await expect(row).toHaveAttribute('style',/--plan-color:#15803d/);
+ await row.locator('.check-button').click();
+ await row.locator('.edit-button').click();
+ // Some native color pickers commit their value without firing change before submit.
+ await page.locator('[name=plan-custom-color]').evaluate(el=>{el.value='#e8b427';el.dispatchEvent(new Event('input',{bubbles:true}));});
+ await expect(page.locator('[name=plan-color]:checked')).toHaveCount(0);
+ await page.getByRole('button',{name:'계획 저장',exact:true}).click();
+ await nav(page,'오늘');
+ await expect(row).toHaveAttribute('style',/--plan-color:#e8b427/);
+ await expect(row.locator('.check-button')).toHaveAttribute('aria-pressed','true');
+ expect(await row.evaluate(el=>getComputedStyle(el).backgroundImage)).toContain('232, 180, 39');
+ await page.reload();
+ await expect(row).toHaveAttribute('style',/--plan-color:#e8b427/);
+ await row.locator('.edit-button').click();
+ await expect(page.locator('[name=plan-custom-color]')).toHaveValue('#e8b427');
+ // Submit also reads the current field value if no picker event arrived.
+ await page.locator('[name=plan-custom-color]').evaluate(el=>{el.value='#db2777';});
+ await page.getByRole('button',{name:'계획 저장',exact:true}).click();
+ await nav(page,'오늘');await page.reload();
+ await expect(row).toHaveAttribute('style',/--plan-color:#db2777/);
+});
