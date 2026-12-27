@@ -176,7 +176,7 @@ test('plan editor rejects an empty schedule and fits narrow screens',async({page
 
 test('browser back returns from plan details and dismisses settings without losing records',async({page})=>{
  await ready(page);await add(page,'유지할 기록');await page.getByRole('button',{name:'유지할 기록',exact:true}).click();
- await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).click();
+ await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
  await page.locator('[name="plan-title"]').fill('직접 만든 계획');await page.getByRole('button',{name:'계획 저장',exact:true}).click();
  await page.getByRole('button',{name:'계획 목록',exact:false}).click();
  await page.locator('.plan-card').first().click();await expect(page.locator('.plan-detail')).toBeVisible();
