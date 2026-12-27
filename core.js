@@ -91,7 +91,14 @@ export function planStats(task,records,today=dayKey()){
  const current=planVersion(task,today);
  const starts=task.versions.filter(v=>v.plan).map(v=>v.plan.start);
  const start=starts.reduce((a,b)=>a<b?a:b,today);
- const end=current.plan.kind==='daily'?today:task.versions.reduce((a,v)=>v.plan?.end>a?v.plan.end:a,current.plan.end);
+ let end=current.plan.kind==='daily'?today:current.plan.end;
+ // A previous daily version may have run beyond the edited period's end.
+ for(let i=0;i<task.versions.length-1;i++){
+  const v=task.versions[i];if(!v.active||!v.plan)continue;
+  const until=shiftDay(task.versions[i+1].from,-1),bound=v.plan.end&&v.plan.end<until?v.plan.end:until;
+  if(bound>end)end=bound;
+ }
+ for(const [key,marks] of Object.entries(records))if(marks[task.id]&&key>end)end=key;
  let done=0,total=0,missed=0,pending=0,future=0;
  for(let key=start;key<=end;key=shiftDay(key,1)){
   const status=planDay(task,records,key,today);

@@ -62,3 +62,10 @@ test('notification dates honor future starts, ends and exclusions without sendin
  const daily=setup(version({repeat:'daily',plan:{kind:'daily',start:'2026-12-25',end:null,excluded:['2026-12-26'],color:'#15803d'}}));
  assert.equal(notificationPlan(daily,'2026-12-25').plan.dates.length,999);
 });
+
+test('converting a daily plan to a past period still counts its actual historical days',()=>{
+ const state=setup(version({repeat:'daily',plan:{kind:'daily',start:'2026-12-25',end:null,excluded:[],color:'#15803d'}})),task=state.tasks[0];
+ state.records['2026-12-26']={math:{title:'수학 2강',category:'daily'}};
+ revise(task,version({from:'2026-12-27',plan:{kind:'period',start:'2026-12-25',end:'2026-12-25',excluded:[],color:'#2563eb'}}));
+ assert.deepEqual(planStats(task,state.records,'2026-12-27'),{done:1,total:2,missed:1,pending:0,future:0,percent:50});
+});
