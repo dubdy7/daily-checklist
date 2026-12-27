@@ -163,7 +163,6 @@ function planStats(task,records,today=dayKey()){
  return {done,total,missed,pending,future,percent:total?Math.round(done/total*100):0};
 }
 
-
 // Only anonymous schedule flags and completion leave this device. No task names.
 function notificationPlan(state,key=dayKey()){
  const days=new Set(),dates=new Set();
@@ -182,7 +181,6 @@ function pushMessage(state,payload,key=dayKey()){
  if(!items.length)return '오늘 예정된 할 일이 없습니다.';
  return pending?`오늘 할 일 ${pending}개가 남았습니다.`:'오늘 할 일을 모두 완료했습니다.';
 }
-
 
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
 const VERSION='1.8.1';
