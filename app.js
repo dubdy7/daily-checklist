@@ -3,6 +3,8 @@ import {openStore,loadState,changeState} from './storage.js';
 import {PushClient} from './push-client.js';
 import {createPlans} from './plans-ui.js';
 import {addEtlPlan} from './etl-plan.js';
+import {createNavigation} from './navigation.js';
+let navigation;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state=freshState(),selected=dayKey(),today=dayKey(),tab='today',month=selected.slice(0,7),busy=false,registration,offlineReady=false,backupCandidate=null;
@@ -10,7 +12,7 @@ let lastReminderAt=0,lastReminderDay='';
 let channel;try{channel=new BroadcastChannel('haru-daily-checklist');}catch{}
 const main=$('#main'),form=$('#task-form'),dialog=$('#task-dialog'),settingsDialog=$('#settings-dialog'),settingsContent=$('#settings-content');
 const pushClient=new PushClient({getState:()=>state,onChange:()=>{if(settingsDialog.open)renderSettings();},message:toast});
-const plans=createPlans({main,getState:()=>state,mutate,toast,toggle:toggleRecord});
+const plans=createPlans({main,getState:()=>state,mutate,toast,toggle:toggleRecord,onNavigate:()=>navigation?.sync(),onBack:()=>navigation?.back()});
 const fullDate=key=>new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(parseDay(key));
 function toast(message){const host=$('#confirm-dialog').open?$('#confirm-dialog'):document.querySelector('#plan-dialog[open]')|| (dialog.open?dialog:settingsDialog.open?settingsDialog:document.body);host.append($('#toast'));$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200);}
 function report(error){console.error(error);toast(error.name==='QuotaExceededError'?'저장 공간이 부족합니다. 백업 후 기기 공간을 확보해 주세요.':'저장하지 못했습니다. '+(error.message||'다시 시도해 주세요.'));}
@@ -22,6 +24,7 @@ function render(){
  for(const button of document.querySelectorAll('[data-tab]')){if(button.dataset.tab===tab)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
  if(tab==='today')renderToday();else if(tab==='streak')renderStreak();else if(tab==='plans')plans.render();else renderHistory();
  if(settingsDialog.open)renderSettings();
+ navigation?.sync();
 }
 function renderToday(){
  const items=itemsFor(state,selected),done=items.filter(t=>t.done).length,percent=items.length?Math.round(done/items.length*100):0;
@@ -62,7 +65,7 @@ function renderSettings(){
  settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.6.4</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.7.0</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -159,5 +162,14 @@ navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type=
 let hadController=!!navigator.serviceWorker?.controller;
 navigator.serviceWorker?.addEventListener('controllerchange',()=>{if(hadController)location.reload();else{hadController=true;refreshOfflineStatus();}});
 window.addEventListener('online',()=>{if(settingsDialog.open)renderSettings();pushClient.scheduleSync();});window.addEventListener('offline',()=>{if(settingsDialog.open)renderSettings();});
-try{await openStore();state=await loadState();render();if(location.hash==='#etl-2027'){if(await applyEtlPlan())history.replaceState(null,'',location.pathname+location.search);}window.addEventListener('hashchange',()=>{if(location.hash==='#etl-2027')applyEtlPlan().then(ok=>{if(ok)history.replaceState(null,'',location.pathname+location.search);}).catch(report);});setupWorker();pushClient.init();checkReminder();}catch(error){console.error(error);main.innerHTML=heading('저장소를 열 수 없습니다')+'<div class="section-card"><h2>다시 열어 주세요</h2><p>일반 사파리 창 또는 홈 화면에 추가한 앱에서 실행해 주세요. 기기 저장 공간이 부족하다면 공간을 확보해 주세요. 기존 사이트 데이터를 삭제하기 전에는 백업 파일이 있는지 확인해 주세요.</p><button class="button" onclick="location.reload()">다시 시도</button></div>';}
+function navigationView(){return {tab,selected,month,plans:plans.getView(),dialogs:[...document.querySelectorAll('dialog[open]')].map(box=>box.id)};}
+function restoreNavigation(view){
+ tab=view.tab;selected=view.selected;month=view.month;plans.setView(view.plans);
+ for(const box of document.querySelectorAll('dialog[open]'))if(!view.dialogs.includes(box.id)){
+  if(box.id==='confirm-dialog')$('#confirm-cancel').click();else box.close();
+ }
+ render();
+ for(const id of view.dialogs){const box=document.getElementById(id);if(box&&!box.open)box.showModal();}
+}
+try{await openStore();state=await loadState();render();navigation=createNavigation({read:navigationView,restore:restoreNavigation});new MutationObserver(()=>navigation.sync()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});if(location.hash==='#etl-2027'){if(await applyEtlPlan())history.replaceState(history.state,'',location.pathname+location.search);}window.addEventListener('hashchange',()=>{if(location.hash==='#etl-2027')applyEtlPlan().then(ok=>{if(ok)history.replaceState(history.state,'',location.pathname+location.search);}).catch(report);});setupWorker();pushClient.init();checkReminder();}catch(error){console.error(error);main.innerHTML=heading('저장소를 열 수 없습니다')+'<div class="section-card"><h2>다시 열어 주세요</h2><p>일반 사파리 창 또는 홈 화면에 추가한 앱에서 실행해 주세요. 기기 저장 공간이 부족하다면 공간을 확보해 주세요. 기존 사이트 데이터를 삭제하기 전에는 백업 파일이 있는지 확인해 주세요.</p><button class="button" onclick="location.reload()">다시 시도</button></div>';}
 

@@ -8,20 +8,21 @@ function calendar(month,cell,prefix){
  const [y,m]=month.split('-').map(Number),first=new Date(y,m-1,1,12),count=new Date(y,m,0,12).getDate();
  return `<div class="calendar-top"><button type="button" class="icon-button" data-plan-action="${prefix}-prev" aria-label="${prefix==='editor'?'제외 날짜':'계획 기록'} 이전 달" ${month<='2000-01'?'disabled':''}>‹</button><h2>${y}년 ${m}월</h2><button type="button" class="icon-button" data-plan-action="${prefix}-next" aria-label="${prefix==='editor'?'제외 날짜':'계획 기록'} 다음 달" ${month>='2199-12'?'disabled':''}>›</button></div><div class="calendar plan-calendar">${WEEK.map(w=>`<span class="weekday">${w}</span>`).join('')}${'<span></span>'.repeat(first.getDay())}${Array.from({length:count},(_,i)=>cell(`${month}-${String(i+1).padStart(2,'0')}`,i+1)).join('')}</div>`;
 }
-export function createPlans({main,getState,mutate,toast,toggle}){
+export function createPlans({main,getState,mutate,toast,toggle,onNavigate=()=>{},onBack=()=>false}){
  let filter='period',detailId=null,detailMonth=monthOf(dayKey()),draft=null,editorMonth=detailMonth;
  const modal=document.createElement('dialog');modal.id='plan-dialog';modal.setAttribute('aria-labelledby','plan-dialog-title');document.body.append(modal);
  modal.addEventListener('close',()=>{const notice=modal.querySelector('#toast');if(notice){document.body.append(notice);notice.classList.remove('show');}});
  function activeVersion(task){return planVersion(task);}
  function render(){
   const state=getState(),today=dayKey();
-  if(detailId){const task=state.tasks.find(t=>t.id===detailId);if(task&&activeVersion(task).plan){renderDetail(task);return;}detailId=null;}
+  if(detailId){const task=state.tasks.find(t=>t.id===detailId);if(task&&activeVersion(task).plan){renderDetail(task);onNavigate();return;}detailId=null;}
   const plans=state.tasks.filter(t=>{const v=activeVersion(t);return v.active&&v.plan;});
   const selected=plans.filter(t=>activeVersion(t).plan.kind===filter);
   main.innerHTML=`<div class="page-heading"><h1>계획</h1><button class="button primary" data-plan-action="add">＋ 계획 추가</button></div><p class="plan-help">12월 28일부터 아침에 수강 · 수학 2강, 나머지 과목 1강씩 <button class="text-button" data-action="add-etl">eTL 수강 계획 추가</button></p><div class="plan-filters" role="group" aria-label="계획 종류"><button data-plan-action="period" aria-pressed="${filter==='period'}">기간 계획 <span>${plans.filter(t=>activeVersion(t).plan.kind==='period').length}</span></button><button data-plan-action="daily" aria-pressed="${filter==='daily'}">일일 <span>${plans.filter(t=>activeVersion(t).plan.kind==='daily').length}</span></button></div><div class="plan-cards">${selected.length?selected.map(task=>{
    const v=activeVersion(task),p=v.plan,stats=planStats(task,state.records,today),status=planDay(task,state.records,today,today);
    return `<button class="plan-card" style="--plan-color:${p.color}" data-plan-action="detail" data-plan-id="${task.id}"><div class="plan-card-top"><span class="plan-dot"></span><strong>${esc(v.title)}</strong><span class="plan-state">${p.kind==='period'&&p.end<today?'기간 종료':p.start>today?'시작 전':labels[status]}</span></div><p>${p.start.replaceAll('-','.')} ${p.end?'– '+p.end.replaceAll('-','.'):'부터 · 매일'}</p><div class="plan-progress-label"><span>${stats.done} / ${stats.total}일 완료</span><strong>${stats.percent}%</strong></div><div class="progress-track" role="progressbar" aria-label="${esc(v.title)} 진행도" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${stats.percent}"><span style="width:${stats.percent}%"></span></div>${p.kind==='daily'?'<span class="plan-card-note">오늘까지의 예정일 기준</span>':''}</button>`;
   }).join(''):`<div class="plan-empty"><h2>${filter==='period'?'기간 계획':'일일 계획'}을 만들어 보세요</h2><p>${filter==='period'?'시작일과 종료일을 고르고<br>달력에서 쉬는 날을 눌러 빼세요.':'매일 하고 싶은 일을 정하고<br>날짜별로 완료를 기록하세요.'}</p><button class="button" data-plan-action="add">계획 추가</button></div>`}</div>`;
+  onNavigate();
  }
  function renderDetail(task){
   const state=getState(),today=dayKey(),v=activeVersion(task),p=v.plan,stats=planStats(task,state.records,today);
@@ -74,7 +75,7 @@ export function createPlans({main,getState,mutate,toast,toggle}){
   else if(action==='add'||action==='edit')open(id);
   else if(action==='close')modal.close();
   else if(action==='detail'){detailId=id;const p=activeVersion(getState().tasks.find(t=>t.id===id)).plan;detailMonth=monthOf(dayKey()<p.start?p.start:p.end&&dayKey()>p.end?p.end:dayKey());render();}
-  else if(action==='back'){detailId=null;render();}
+  else if(action==='back'){if(!onBack()){detailId=null;render();}}
   else if(action==='check')await toggle(id,button.dataset.planDate);
   else if(action.startsWith('detail-')){detailMonth=monthShift(detailMonth,action.endsWith('prev')?-1:1);render();}
   else if(action.startsWith('editor-')){readDraft();editorMonth=monthShift(editorMonth,action.endsWith('prev')?-1:1);drawExclusions();}
@@ -96,6 +97,6 @@ export function createPlans({main,getState,mutate,toast,toggle}){
   if(event.target.name==='plan-custom-color'){draft.color=event.target.value;for(const radio of modal.querySelectorAll('[name=plan-color]'))radio.checked=radio.value===draft.color;}
   drawExclusions();
  });
- return {render,click,open,hasOpenDialog:()=>modal.open};
+ return {render,click,open,getView:()=>({filter,detailId,detailMonth}),setView:view=>{filter=view.filter;detailId=view.detailId;detailMonth=view.detailMonth;},hasOpenDialog:()=>modal.open};
 }
 

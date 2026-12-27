@@ -196,3 +196,27 @@ test('eTL import link adds five plans without replacing existing completion',asy
  await expect(page.locator('.task-row')).toHaveCount(6);
  await page.goto('/#etl-2027');await expect(page.locator('.plan-card')).toHaveCount(5);
 });
+
+test('browser back returns from plan details and dismisses settings without losing records',async({page})=>{
+ await ready(page);await add(page,'유지할 기록');await page.getByRole('button',{name:'유지할 기록',exact:true}).click();
+ await nav(page,'계획');await page.getByRole('button',{name:'eTL 수강 계획 추가',exact:true}).click();
+ await page.locator('.plan-card').first().click();await expect(page.locator('.plan-detail')).toBeVisible();
+ await page.goBack();await expect(page.locator('.plan-card')).toHaveCount(5);
+ await nav(page,'설정');await expect(page.locator('#settings-dialog')).toBeVisible();await page.goBack();await expect(page.locator('#settings-dialog')).not.toBeVisible();
+ await nav(page,'오늘');await expect(page.getByRole('button',{name:'유지할 기록',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+
+test('home-screen edge swipe returns to previous screen and cancels editors safely',async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
+ await ready(page);await nav(page,'계획');
+ const swipe=async(x,y,dx,dy)=>page.evaluate(({x,y,dx,dy})=>{
+  const target=document.querySelector('#main');
+  const emit=(type,cx,cy)=>{const point=new Touch({identifier:1,target,clientX:cx,clientY:cy});target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[point],changedTouches:[point]}));};
+  emit('touchstart',x,y);emit('touchmove',x+dx,y+dy);emit('touchend',x+dx,y+dy);
+ },{x,y,dx,dy});
+ await swipe(120,200,110,0);await expect(page.getByRole('heading',{name:'계획',exact:true})).toBeVisible();
+ await swipe(4,200,90,100);await expect(page.getByRole('heading',{name:'계획',exact:true})).toBeVisible();
+ await swipe(4,200,110,4);await expect(page.getByRole('heading',{name:'오늘',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'할 일 추가',exact:true}).click();await page.locator('[name="title"]').fill('저장하지 않은 내용');
+ await swipe(4,200,110,0);await expect(page.locator('#task-dialog')).not.toBeVisible();await expect(page.locator('.task-row')).toHaveCount(0);
+});
