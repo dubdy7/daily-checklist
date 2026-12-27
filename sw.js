@@ -112,6 +112,7 @@ function planStats(task,records,today=dayKey()){
  return {done,total,missed,pending,future,percent:total?Math.round(done/total*100):0};
 }
 
+
 // Only anonymous schedule flags and completion leave this device. No task names.
 function notificationPlan(state,key=dayKey()){
  const days=new Set(),dates=new Set();
@@ -131,11 +132,12 @@ function pushMessage(state,payload,key=dayKey()){
  return pending?`오늘 할 일 ${pending}개가 남았습니다.`:'오늘 할 일을 모두 완료했습니다.';
 }
 
+
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
-const VERSION='1.6.1';
+const VERSION='1.6.2';
 const PREFIX='haru-daily-checklist-'+new URL(self.registration.scope).pathname+'-';
 const CACHE=PREFIX+VERSION;
-const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./core.js','./storage.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
+const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./etl-plan.js','./core.js','./storage.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))));});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const name of await caches.keys())if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);await self.clients.claim();})());});
 self.addEventListener('message',event=>{if(event.data?.type==='APPLY_UPDATE')self.skipWaiting();});
@@ -159,3 +161,4 @@ self.addEventListener('notificationclick',event=>{event.notification.close();eve
  for(const client of windows)if(client.url.startsWith(self.registration.scope)){client.postMessage({type:'OPEN_TODAY'});return client.focus();}
  return self.clients.openWindow(self.registration.scope);
 })());});
+
