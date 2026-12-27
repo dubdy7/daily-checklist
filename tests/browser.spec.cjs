@@ -102,6 +102,8 @@ test('settings opens from the top right without changing the selected tab',async
 
 async function mockPush(page,permission='granted'){
  const key=Buffer.concat([Buffer.from([4]),Buffer.alloc(64,1)]).toString('base64url'),requests=[];
+ page.on('requestfailed',request=>{if(request.url().startsWith('https://push.test/'))console.log('push request failed',request.method(),request.failure()?.errorText);});
+ page.on('console',message=>{if(message.type()==='error')console.log('browser console',message.text());});
  await page.addInitScript(({permission,key})=>{
   Object.defineProperty(window,'Notification',{configurable:true,value:{permission}});
   if(!window.PushManager)window.PushManager=class PushManager{};
@@ -113,7 +115,7 @@ async function mockPush(page,permission='granted'){
  await page.route('**/push-config.json',route=>route.fulfill({json:{api:'https://push.test/.netlify/functions/push-api'}}));
  await page.route('https://push.test/**',async route=>{
   const request=route.request(),operation=new URL(request.url()).searchParams.get('op');
-  if(request.method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'}});
+  if(request.method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type,cache-control,pragma','Access-Control-Allow-Methods':'GET,POST,OPTIONS'}});
   if(operation==='config')return route.fulfill({json:{ready:true,publicKey:key},headers:{'Access-Control-Allow-Origin':'*'}});
   const body=request.postDataJSON();requests.push({operation,body,auth:request.headers().authorization});
   return route.fulfill({json:{ok:true},headers:{'Access-Control-Allow-Origin':'*'}});

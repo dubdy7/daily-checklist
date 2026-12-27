@@ -34,7 +34,7 @@ export function isDue(record,now){
 export function createService({store,send,settings,clock=()=>new Date()}){
  const origin=settings.origin||'https://dubdy7.github.io';
  const ready=()=>typeof settings.enrollmentCode==='string'&&settings.enrollmentCode.length>=16&&!!settings.publicKey&&!!settings.privateKey;
- const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'};
+ const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, Cache-Control, Pragma'};
  const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers});
  async function read(key){return store.getWithMetadata(key,{type:'json',consistency:'strong'});}
  async function replace(key,fn){for(let n=0;n<4;n++){const entry=await read(key);if(!entry)return null;const data=fn(entry.data);if(data===null)return entry.data;const saved=await store.setJSON(key,data,{onlyIfMatch:entry.etag});if(saved.modified)return data;}throw new Error('다시 시도해 주세요.');}
