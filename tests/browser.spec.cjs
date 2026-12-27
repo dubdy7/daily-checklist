@@ -14,3 +14,19 @@ test('fully offline reload, completion and new task persist',async({page,context
 test('task names render as text and the page fits narrow screens',async({page})=>{const errors=[];page.on('pageerror',e=>errors.push(e.message));await ready(page);await add(page,'<img src=x onerror=alert(1)>');await expect(page.locator('.task-title')).toHaveText('<img src=x onerror=alert(1)>');for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);}await nav(page,'설정');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);expect(errors).toEqual([]);});
 
 test('weekday dialog fits a 320px screen',async({page})=>{await page.setViewportSize({width:320,height:740});await ready(page);await page.getByRole('button',{name:'＋ 할 일 추가',exact:true}).click();await page.locator('select[name="repeat"]').selectOption('custom');expect(await page.locator('#task-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);await page.locator('.day-options label').first().click();await expect(page.locator('[name="days"][value="0"]')).toBeChecked();});
+
+test('published GitHub Pages app starts, saves, and reloads offline',async({page,context})=>{
+  await page.goto('https://dubdy7.github.io/daily-checklist/');
+  await expect(page.getByRole('heading',{name:'하나씩, 나다운 하루.'})).toBeVisible();
+  await add(page,'배포 확인용 기록');
+  await page.getByRole('button',{name:'배포 확인용 기록',exact:true}).click();
+  await nav(page,'설정');
+  await expect(page.locator('.about')).toContainText('1.0.2');
+  await page.evaluate(()=>navigator.serviceWorker.ready);
+  await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+  await nav(page,'오늘');
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('button',{name:'배포 확인용 기록',exact:true})).toHaveAttribute('aria-pressed','true');
+  await context.setOffline(false);
+});
