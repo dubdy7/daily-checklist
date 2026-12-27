@@ -17,7 +17,7 @@ function toast(message){const host=$('#confirm-dialog').open?$('#confirm-dialog'
 function report(error){console.error(error);toast(error.name==='QuotaExceededError'?'저장 공간이 부족합니다. 백업 후 기기 공간을 확보해 주세요.':'저장하지 못했습니다. '+(error.message||'다시 시도해 주세요.'));}
 async function mutate(fn){if(busy)return false;busy=true;try{state=await changeState(fn);channel?.postMessage('changed');render();pushClient.scheduleSync();return true;}catch(e){report(e);return false;}finally{busy=false;}}
 function heading(title){return `<div class="page-heading"><h1>${title}</h1></div>`;}
-function dateBar(){return `<div class="date-bar"><button class="icon-button" data-action="prev-day" aria-label="이전 날짜">‹</button><label class="date-select"><span>${selected.replaceAll('-','.')} (${WEEK[parseDay(selected).getDay()]})</span><input id="jump-date" type="date" min="2000-01-01" max="2199-12-31" value="${selected}" aria-label="날짜 선택"></label><button class="icon-button" data-action="next-day" aria-label="다음 날짜">›</button>${selected!==today?'<button class="text-button" data-action="go-today">오늘로</button>':''}</div>`;}
+function dateBar(){return `<div class="date-bar"><button class="icon-button" data-action="prev-day" aria-label="이전 날짜">‹</button><label class="date-select"><span>${selected.replaceAll('-','.')} (${WEEK[parseDay(selected).getDay()]})</span><input id="jump-date" type="date" min="2000-01-01" max="2199-12-31" value="${selected}" aria-label="날짜 선택"></label><button class="icon-button" data-action="next-day" aria-label="다음 날짜">›</button></div>`;}
 function render(){
  
  for(const button of document.querySelectorAll('[data-tab]')){if(button.dataset.tab===tab)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
@@ -29,7 +29,7 @@ function renderToday(){
  const items=itemsFor(state,selected,today),done=items.filter(t=>t.done).length,percent=items.length?Math.round(done/items.length*100):0;
  const isPast=selected<today,isFuture=selected>today;
  const reminder=reminderFor(state);
- main.innerHTML=`<div class="page-heading"><h1>${selected===today?'오늘':'할 일'}</h1>${!isPast?'<button class="button primary" data-action="add"><span aria-hidden="true">＋</span> 할 일 추가</button>':''}</div>`+dateBar()+
+ main.innerHTML=`<div class="page-heading"><div class="heading-title"><h1>${selected===today?'오늘':'할 일'}</h1>${selected!==today?'<button class="text-button" data-action="go-today">오늘로</button>':''}</div>${!isPast?'<button class="button primary" data-action="add"><span aria-hidden="true">＋</span> 할 일 추가</button>':''}</div>`+dateBar()+
  (items.length?`<section class="completion" aria-label="완료 현황"><span>${done} / ${items.length} 완료</span><div class="progress-track" role="progressbar" aria-label="완료율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div></section>`:'')+
  (selected===today&&reminder.due?`<p class="reminder" role="status">오늘 할 일 ${reminder.pending}개가 남았습니다.</p>`:'')+
  `<div class="task-list">${items.length?items.map(t=>`<article class="task-row ${t.done?'done':''} ${t.plan?'planned-task':''}" ${t.plan?`style="--plan-color:${t.plan.color}"`:""}><button class="check-button" data-action="toggle" data-id="${esc(t.id)}" aria-label="${esc(t.title)}" aria-pressed="${t.done}" ${isFuture?'disabled':''}><span aria-hidden="true">✓</span></button><div class="task-info"><div class="task-title">${esc(t.title)}</div>${t.plan||t.repeat!=='daily'?`<div class="task-meta">${esc(repeatLabel(t))}</div>`:''}</div>${!isPast?`<button class="edit-button" data-action="edit" data-id="${esc(t.id)}" aria-label="${esc(t.title)} 수정">···</button>`:''}</article>`).join(''):'<div class="empty">할 일이 없습니다.</div>'}</div>`;
@@ -54,7 +54,7 @@ function renderHistory(){
  const cells=[];
  for(let n=1;n<=days;n++){const key=`${month}-${String(n).padStart(2,'0')}`,items=itemsFor(state,key,today),done=items.filter(t=>t.done).length;cells.push(`<button class="calendar-day ${key===selected?'selected':''} ${key===today?'today':''} ${done?'has-record':''} ${items.length&&done===items.length?'complete':''}" data-day="${key}" aria-label="${mon}월 ${n}일${key<=today?`, ${items.length}개 중 ${done}개 완료`:`, 예정 ${items.length}개`}" ${key===selected?'aria-pressed="true"':'aria-pressed="false"'}>${n}<span class="day-dot"></span></button>`);}
  const items=itemsFor(state,selected,today);
- main.innerHTML=heading('기록')+
+ main.innerHTML=`<div class="page-heading"><div class="heading-title"><h1>기록</h1>${selected!==today||month!==today.slice(0,7)?'<button class="text-button" data-action="go-today">오늘로</button>':''}</div></div>`+
  `<section class="section-card"><div class="calendar-top"><button class="icon-button" data-action="prev-month" aria-label="이전 달">‹</button><h2>${year}년 ${mon}월</h2><button class="icon-button" data-action="next-month" aria-label="다음 달">›</button></div><div class="calendar">${WEEK.map(w=>`<span class="weekday">${w}</span>`).join('')}${'<span></span>'.repeat(first.getDay())}${cells.join('')}</div></section>`+
  `<section class="section-card"><h2>${fullDate(selected)}</h2><p class="record-summary">${items.filter(t=>t.done).length} / ${items.length} 완료</p>${items.length?items.map(t=>`<div class="history-row"><span class="${t.done?'':'missed'}">${t.done?'✓':'○'}</span><span>${esc(t.title)}</span></div>`).join(''):'<p>기록이 없습니다.</p>'}<button class="text-button" data-action="open-day">할 일 보기</button></section>`;
 }
@@ -64,7 +64,7 @@ function renderSettings(){
  settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.8.1</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.8.2</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -93,7 +93,7 @@ async function action(name,id){
  if(name==='toggle')return toggleRecord(id,selected);
  if(name==='restore'){await mutate(s=>{const t=s.tasks.find(t=>t.id===id);if(!t)return;const v=versionAt(t,today)||t.versions.at(-1);revise(t,{...v,from:today,active:true,date:v.repeat==='once'?today:v.date});});return;}
  if(name==='prev-day'||name==='next-day'){const next=shiftDay(selected,name==='prev-day'?-1:1);if(validDay(next)){selected=next;render();}return;}
- if(name==='go-today'){selected=today;render();return;}
+ if(name==='go-today'){selected=today;month=today.slice(0,7);render();return;}
  if(name==='prev-month'||name==='next-month'){const [y,m]=month.split('-').map(Number),next=dayKey(new Date(y,m-1+(name==='prev-month'?-1:1),1,12)).slice(0,7);if(validDay(next+'-01')){month=next;render();}return;}
  if(name==='open-day'){tab='today';render();return;}
  if(name==='export')return exportBackup();if(name==='import')return $('#backup-file').click();

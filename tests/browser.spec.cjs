@@ -218,3 +218,20 @@ test('period workload stays fixed while missed days move the end, including afte
  await context.setOffline(false);
 });
 
+
+test('today shortcuts sit beside the heading and restore the current history month without changing records',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});await page.setViewportSize({width:320,height:740});await ready(page);
+ await add(page,'유지할 체크');await page.getByRole('button',{name:'유지할 체크',exact:true}).click();
+ await page.getByRole('button',{name:'다음 날짜',exact:true}).click();
+ await expect(page.locator('.heading-title h1')).toHaveText('할 일');await expect(page.locator('.heading-title').getByRole('button',{name:'오늘로',exact:true})).toBeVisible();
+ await expect(page.locator('.date-bar').getByRole('button',{name:'오늘로',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'오늘로',exact:true}).click();await expect(page.locator('#jump-date')).toHaveValue('2026-12-27');
+ await page.getByRole('button',{name:'이전 날짜',exact:true}).click();await page.getByRole('button',{name:'오늘로',exact:true}).click();
+ await nav(page,'기록');await page.getByRole('button',{name:'이전 달',exact:true}).click();
+ await expect(page.locator('.calendar-top h2')).toHaveText('2026년 11월');
+ await page.getByRole('button',{name:'오늘로',exact:true}).click();await expect(page.locator('.calendar-top h2')).toHaveText('2026년 12월');
+ await page.getByRole('button',{name:'12월 25일, 0개 중 0개 완료',exact:true}).click();
+ await page.getByRole('button',{name:'오늘로',exact:true}).click();await expect(page.locator('.calendar-day.selected')).toHaveText('27');
+ await expect(page.locator('.record-summary')).toContainText('1 / 1 완료');await expect(page.locator('.history-row')).toContainText('유지할 체크');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
