@@ -1,5 +1,5 @@
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
-const VERSION='1.0.2';
+const VERSION='1.1.0';
 const PREFIX='haru-daily-checklist-'+new URL(self.registration.scope).pathname+'-';
 const CACHE=PREFIX+VERSION;
 const FILES=['./','./index.html','./style.css','./app.js','./core.js','./storage.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
