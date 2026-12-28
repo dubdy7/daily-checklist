@@ -112,14 +112,28 @@ function reminderFor(state,date=new Date()) {
  return {pending,total:items.length,due:date.getHours()>=18&&pending>0};
 }
 
-// A fixed Monday-to-Sunday view. Completion is derived from the checklist,
-// never written by the weekly view itself.
-function weekFor(state,today=dayKey()) {
- const start=shiftDay(today,-((parseDay(today).getDay()+6)%7));
+// A shared day status for the records calendar and weekly streak view.
+// A missed day has at least one unfinished scheduled item and is in the past.
+function daySummary(state,key,today=dayKey()) {
+ const items=itemsFor(state,key,today),done=items.filter(item=>item.done).length,total=items.length;
+ const status=key>today?'future':!total?'rest':done===total?'complete':key===today?'pending':'missed';
+ return {status,done,total,items};
+}
+// The records calendar uses a discrete completion scale, with separate
+// states for rest, future dates and today's still-open zero-completion day.
+function historyLevel({status,done,total}) {
+ if(status==='future'||status==='rest')return status;
+ if(!done)return status==='pending'?'open':'zero';
+ if(done===total)return 'full';
+ const ratio=done/total;
+ return ratio<=.25?'low':ratio<=.5?'medium':ratio<=.75?'high':'near';
+}
+// A Monday-to-Sunday view; previous weeks are evaluated against the real today.
+function weekFor(state,today=dayKey(),reference=today) {
+ const start=shiftDay(reference,-((parseDay(reference).getDay()+6)%7));
  return Array.from({length:7},(_,offset)=>{
-  const key=shiftDay(start,offset),items=itemsFor(state,key,today),done=items.filter(item=>item.done).length;
-  const status=key>today?'future':!items.length?'rest':done===items.length?'complete':key===today?'pending':'missed';
-  return {key,label:WEEK[parseDay(key).getDay()],status,done,total:items.length,isToday:key===today};
+  const key=shiftDay(start,offset),{status,done,total}=daySummary(state,key,today);
+  return {key,label:WEEK[parseDay(key).getDay()],status,done,total,isToday:key===today};
  });
 }
 
@@ -183,7 +197,7 @@ function pushMessage(state,payload,key=dayKey()){
 }
 
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
-const VERSION='1.8.3';
+const VERSION='1.8.4';
 const PREFIX='haru-daily-checklist-'+new URL(self.registration.scope).pathname+'-';
 const CACHE=PREFIX+VERSION;
 const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./navigation.js','./core.js','./storage.js','./migrations.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
