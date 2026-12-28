@@ -25,3 +25,37 @@ test('reminder starts at 18:00 local time and stops after completion',()=>{const
 test('weekly view is Monday to Sunday across year and leap boundaries',()=>{const s=freshState();const week=weekFor(s,'2026-12-31');assert.equal(week[0].key,'2026-12-28');assert.equal(week[6].key,'2027-01-03');assert.deepEqual(week.map(day=>day.label),['월','화','수','목','금','토','일']);assert.equal(weekFor(s,'2028-03-01')[1].key,'2028-02-29');});
 test('weekly circles distinguish completed, missed, today, and future days',()=>{const s=freshState();s.tasks=[{id:'task-1',versions:[revision({from:'2026-12-28'})]}];mark(s,'2026-12-28');const week=weekFor(s,'2026-12-30');assert.deepEqual(week.map(day=>day.status),['complete','missed','pending','future','future','future','future']);assert.equal(week[2].isToday,true);assert.equal(week.filter(day=>day.isToday).length,1);});
 test('rest days never receive success checks and weekly view does not mutate data',()=>{const s=freshState();s.tasks=[{id:'task-1',versions:[revision({from:'2026-12-25',repeat:'weekdays'})]}];mark(s,'2026-12-25');const before=JSON.stringify(s),week=weekFor(s,'2026-12-27');assert.equal(week[4].status,'complete');assert.equal(week[5].status,'rest');assert.equal(week[6].status,'rest');assert.equal(JSON.stringify(s),before);assert.ok(weekFor(freshState(),'2026-12-27').every(day=>day.status!=='complete'));});
+
+
+test('history summary and previous-week statuses agree on partial, missed, excluded and pending days',async()=>{
+ const {daySummary,planDay}=await import('../core.js'),s=freshState(),today='2026-12-29';
+ const v=revision({from:'2026-12-25',repeat:'period',plan:{kind:'period',start:'2026-12-25',end:'2026-12-27',rollover:true,excluded:['2026-12-26'],color:'#15803d'}});
+ s.tasks=[{id:'task-1',versions:[v]},{id:'second',versions:[revision({from:'2026-12-25',repeat:'once',date:'2026-12-25'})]}];
+ s.records['2026-12-25']={second:{title:'다른 할 일',category:'study'}};
+ const before=structuredClone(s);
+ assert.equal(daySummary(s,'2026-12-25',today).status,'missed');
+ assert.equal(daySummary(s,'2026-12-25',today).done,1);
+ assert.equal(daySummary(s,'2026-12-25',today).total,2);
+ assert.equal(daySummary(s,'2026-12-26',today).status,'rest');
+ assert.equal(daySummary(s,'2026-12-27',today).status,'missed');
+ assert.equal(daySummary(s,'2026-12-28',today).status,'missed');
+ assert.equal(daySummary(s,today,today).status,'pending');
+ assert.equal(daySummary(s,'2026-12-30',today).status,'future');
+ assert.equal(planDay(s.tasks[0],s.records,'2026-12-28',today),'missed');
+ const previous=weekFor(s,today,'2026-12-25');
+ assert.deepEqual(previous.slice(-3).map(d=>d.status),['missed','rest','missed']);
+ assert.deepEqual(s,before);
+ mark(s,'2026-12-25');
+ s.records['2026-12-25'].second={title:'다른 할 일',category:'study'};
+ assert.equal(daySummary(s,'2026-12-25',today).status,'complete');
+ assert.equal(weekFor(s,today,'2026-12-25')[4].status,'complete');
+});
+
+test('history heat levels reflect completion without marking rest, future or today as missed',async()=>{
+ const {historyLevel}=await import('../core.js');
+ assert.deepEqual([0,1,2,3,4,5].map(done=>historyLevel({status:done===5?'complete':'missed',done,total:5})),['zero','low','medium','high','near','full']);
+ assert.equal(historyLevel({status:'rest',done:0,total:0}),'rest');
+ assert.equal(historyLevel({status:'future',done:0,total:2}),'future');
+ assert.equal(historyLevel({status:'pending',done:0,total:2}),'open');
+ assert.equal(historyLevel({status:'pending',done:1,total:2}),'medium');
+});
