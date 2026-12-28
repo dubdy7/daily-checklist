@@ -1,4 +1,4 @@
-import {WEEK,dayKey,parseDay,validDay,shiftDay,freshState,versionAt,itemsFor,revise,repeatLabel,readBackup,makeBackup,streakFor,reminderFor,weekFor} from './core.js';
+import {WEEK,dayKey,parseDay,validDay,shiftDay,freshState,versionAt,itemsFor,revise,repeatLabel,readBackup,makeBackup,streakFor,reminderFor,weekFor,daySummary,historyLevel} from './core.js';
 import {openStore,loadState,changeState} from './storage.js';
 import {PushClient} from './push-client.js';
 import {createPlans} from './plans-ui.js';
@@ -6,7 +6,7 @@ import {createNavigation} from './navigation.js';
 let navigation;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state=freshState(),selected=dayKey(),today=dayKey(),tab='today',month=selected.slice(0,7),busy=false,registration,offlineReady=false,backupCandidate=null;
+let state=freshState(),selected=dayKey(),today=dayKey(),tab='today',month=selected.slice(0,7),streakWeek=null,busy=false,registration,offlineReady=false,backupCandidate=null;
 let lastReminderAt=0,lastReminderDay='';
 let channel;try{channel=new BroadcastChannel('haru-daily-checklist');}catch{}
 const main=$('#main'),form=$('#task-form'),dialog=$('#task-dialog'),settingsDialog=$('#settings-dialog'),settingsContent=$('#settings-content');
@@ -34,8 +34,9 @@ function renderToday(){
  (selected===today&&reminder.due?`<p class="reminder" role="status">오늘 할 일 ${reminder.pending}개가 남았습니다.</p>`:'')+
  `<div class="task-list">${items.length?items.map(t=>`<article class="task-row ${t.done?'done':''} ${t.plan?'planned-task':''}" ${t.plan?`style="--plan-color:${t.plan.color};--plan-tint:${t.plan.color}14"`:""}><button class="check-button" data-action="toggle" data-id="${esc(t.id)}" aria-label="${esc(t.title)}" aria-pressed="${t.done}" ${isFuture?'disabled':''}><span aria-hidden="true">✓</span></button><div class="task-info"><div class="task-title">${esc(t.title)}</div>${t.plan||t.repeat!=='daily'?`<div class="task-meta">${esc(repeatLabel(t))}</div>`:''}</div>${!isPast?`<button class="edit-button" data-action="edit" data-id="${esc(t.id)}" aria-label="${esc(t.title)} 수정">···</button>`:''}</article>`).join(''):'<div class="empty">할 일이 없습니다.</div>'}</div>`;
 }
+const dayLegend=()=>`<div class="day-legend"><span><i class="legend-done"></i>완료</span><span><i class="legend-miss">×</i>미완료</span><span><i class="legend-pending"></i>진행 중</span><span><i class="legend-rest"></i>할 일 없음</span></div>`;
 function renderStreak(){
- const streak=streakFor(state,today),week=weekFor(state,today);
+ const streak=streakFor(state,today),week=weekFor(state,today,streakWeek||today),currentWeek=week.some(day=>day.isToday);
  const statusLabels={complete:'완료',pending:'진행 중',missed:'미완료',rest:'할 일 없음',future:'예정'};
  main.innerHTML=heading('연속')+`
  <section class="streak-hero" aria-label="연속 성공 기록">
@@ -46,17 +47,21 @@ function renderStreak(){
   <div class="streak-count" aria-label="${streak.count}일 연속 성공">${streak.count}</div><p class="streak-caption">일 연속 성공</p>
   ${streak.completedToday?'<span class="today-complete">오늘 완료</span>':''}
  </section>
- <section class="week-section" aria-label="이번 주 완료 기록"><div class="week-heading"><h2>이번 주</h2><span>${week[0].key.slice(5).replace('-','.')} – ${week[6].key.slice(5).replace('-','.')}</span></div>
- <div class="week-days">${week.map(day=>`<button class="week-day ${day.status} ${day.isToday?'today':''}" data-streak-day="${day.key}" aria-label="${fullDate(day.key)} · ${statusLabels[day.status]} · 할 일 보기" ${day.isToday?'aria-current="date"':''} ${day.status==='future'||!validDay(day.key)?'disabled':''}><span class="week-label">${day.label}</span><span class="week-circle" aria-hidden="true">${day.status==='complete'?'✓':''}</span></button>`).join('')}</div></section>`;
+ <section class="week-section" aria-label="주간 완료 기록"><div class="week-heading"><button class="icon-button" data-action="prev-week" aria-label="이전 주" ${validDay(shiftDay(week[0].key,-7))?'':'disabled'}>‹</button><div class="week-heading-center"><h2>${currentWeek?'이번 주':'주간 기록'}</h2><span>${week[0].key.slice(5).replace('-','.')} – ${week[6].key.slice(5).replace('-','.')}</span></div><button class="icon-button" data-action="next-week" aria-label="다음 주" ${currentWeek?'disabled':''}>›</button></div>
+ <div class="week-days">${week.map(day=>`<button class="week-day ${day.status} ${day.isToday?'today':''}" data-streak-day="${day.key}" aria-label="${fullDate(day.key)} · ${statusLabels[day.status]} · 할 일 보기" ${day.isToday?'aria-current="date"':''} ${day.status==='future'||!validDay(day.key)?'disabled':''}><span class="week-label">${day.label}</span><span class="week-circle" aria-hidden="true">${day.status==='complete'?'✓':day.status==='missed'?'×':''}</span></button>`).join('')}</div>${dayLegend()}${!currentWeek?'<button class="text-button" data-action="current-week">이번 주로</button>':''}</section>`;
 }
+function historyLegend(){return `<div class="heat-legend" aria-label="달성률 색상 안내"><div class="heat-legend-scale">${[['zero','0%'],['low','1–25%'],['medium','26–50%'],['high','51–75%'],['near','76–99%'],['full','100%']].map(([level,label])=>`<span><i class="heat-${level}"></i><span>${label}</span></span>`).join('')}</div><div class="heat-legend-notes"><span><i class="heat-rest"></i>할 일 없음</span><span><i class="heat-open"></i>오늘 진행 중</span><span><i class="heat-future"></i>미래</span><span><i class="miss-dot"></i>미완료</span></div></div>`;}
 function renderHistory(){
  const [year,mon]=month.split('-').map(Number),first=new Date(year,mon-1,1,12),days=new Date(year,mon,0,12).getDate();
  const cells=[];
- for(let n=1;n<=days;n++){const key=`${month}-${String(n).padStart(2,'0')}`,items=itemsFor(state,key,today),done=items.filter(t=>t.done).length;cells.push(`<button class="calendar-day ${key===selected?'selected':''} ${key===today?'today':''} ${done?'has-record':''} ${items.length&&done===items.length?'complete':''}" data-day="${key}" aria-label="${mon}월 ${n}일${key<=today?`, ${items.length}개 중 ${done}개 완료`:`, 예정 ${items.length}개`}" ${key===selected?'aria-pressed="true"':'aria-pressed="false"'}>${n}<span class="day-dot"></span></button>`);}
- const items=itemsFor(state,selected,today);
+ for(let n=1;n<=days;n++){
+  const key=`${month}-${String(n).padStart(2,'0')}`,summary=daySummary(state,key,today),{status,done,total}=summary,level=historyLevel(summary);
+  cells.push(`<button class="calendar-day heat-day heat-${level} ${status} ${key===selected?'selected':''} ${key===today?'today':''} ${done?'has-record':''}" data-day="${key}" aria-label="${mon}월 ${n}일${key<=today?`, ${total}개 중 ${done}개 완료`:`, 예정 ${total}개`}${status==='missed'?', 미완료':''}" aria-pressed="${key===selected}">${n}<span class="day-dot" aria-hidden="true"></span></button>`);
+ }
+ const {items,done,total,status}=daySummary(state,selected,today);
  main.innerHTML=`<div class="page-heading"><div class="heading-title"><h1>기록</h1>${selected!==today||month!==today.slice(0,7)?'<button class="text-button" data-action="go-today">오늘로</button>':''}</div></div>`+
- `<section class="section-card"><div class="calendar-top"><button class="icon-button" data-action="prev-month" aria-label="이전 달">‹</button><h2>${year}년 ${mon}월</h2><button class="icon-button" data-action="next-month" aria-label="다음 달">›</button></div><div class="calendar">${WEEK.map(w=>`<span class="weekday">${w}</span>`).join('')}${'<span></span>'.repeat(first.getDay())}${cells.join('')}</div></section>`+
- `<section class="section-card"><h2>${fullDate(selected)}</h2><p class="record-summary">${items.filter(t=>t.done).length} / ${items.length} 완료</p>${items.length?items.map(t=>`<div class="history-row"><span class="${t.done?'':'missed'}">${t.done?'✓':'○'}</span><span>${esc(t.title)}</span></div>`).join(''):'<p>기록이 없습니다.</p>'}<button class="text-button" data-action="open-day">할 일 보기</button></section>`;
+ `<section class="section-card"><div class="calendar-top"><button class="icon-button" data-action="prev-month" aria-label="이전 달">‹</button><h2>${year}년 ${mon}월</h2><button class="icon-button" data-action="next-month" aria-label="다음 달">›</button></div><div class="calendar">${WEEK.map(w=>`<span class="weekday">${w}</span>`).join('')}${'<span></span>'.repeat(first.getDay())}${cells.join('')}</div>${historyLegend()}</section>`+
+ `<section class="section-card"><h2>${fullDate(selected)}</h2><p class="record-summary">${done} / ${total} 완료${total&&selected<=today?` (${Math.round(done/total*100)}%)`:''}${status==='missed'?` · <strong class="history-missed">${total-done}개 미완료</strong>`:status==='pending'?` · ${total-done}개 진행 중`:''}</p>${items.length?items.map(t=>`<div class="history-row"><span class="${t.done?'':status==='missed'?'missed':'unchecked'}" aria-hidden="true">${t.done?'✓':status==='missed'?'×':'○'}</span><span>${esc(t.title)}</span><span class="history-status ${!t.done&&status==='missed'?'history-missed':''}">${t.done?'완료':status==='missed'?'미완료':status==='future'?'예정':'진행 중'}</span></div>`).join(''):'<p>할 일이 없습니다.</p>'}<button class="text-button" data-action="open-day">할 일 보기</button></section>`;
 }
 function storageStatus(){return offlineReady?'오프라인 사용 준비 완료':navigator.onLine?'오프라인 사용 준비 중':'오프라인 · 준비 상태를 확인해 주세요';}
 function renderSettings(){
@@ -64,7 +69,7 @@ function renderSettings(){
  settingsContent.innerHTML=pushClient.markup()+
  `<section class="section-card"><h2>백업</h2><p>기기 변경 전 기록을 파일로 저장하세요.</p><div class="button-group"><button class="button" data-action="export">내보내기</button><button class="button" data-action="import">가져오기</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden>${state.lastBackup?`<p class="status-line">최근 내보내기 · ${esc(new Date(state.lastBackup).toLocaleDateString('ko-KR'))}</p>`:''}</section>`+
  `<section class="section-card"><h2>보관함 <span class="count">${archived.length}</span></h2>${archived.length?archived.map(t=>`<div class="settings-row"><strong>${esc(t.versions.at(-1).title)}</strong><button class="button small" data-action="restore" data-id="${esc(t.id)}">다시 사용</button></div>`).join(''):'<p>보관한 할 일이 없습니다.</p>'}</section>`+
- `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.8.3</span></section>`;
+ `<section class="section-card"><h2>앱</h2><p class="status-line" id="offline-status">${storageStatus()}</p><div id="update-slot">${registration?.waiting?'<button class="button primary" data-action="update">새 버전 적용</button>':'<button class="button" data-action="check-update">업데이트 확인</button>'}</div><details><summary>설치 안내</summary><p>사파리 공유 → 홈 화면에 추가</p></details><span class="app-version">1.8.4</span></section>`;
 }
 function openTask(id){
  const task=state.tasks.find(t=>t.id===id),v=task?versionAt(task,today):null;form.reset();form.elements.id.value=id||'';$('#dialog-title').textContent=id?'할 일 수정':'할 일 추가';
@@ -94,6 +99,8 @@ async function action(name,id){
  if(name==='restore'){await mutate(s=>{const t=s.tasks.find(t=>t.id===id);if(!t)return;const v=versionAt(t,today)||t.versions.at(-1);revise(t,{...v,from:today,active:true,date:v.repeat==='once'?today:v.date});});return;}
  if(name==='prev-day'||name==='next-day'){const next=shiftDay(selected,name==='prev-day'?-1:1);if(validDay(next)){selected=next;render();}return;}
  if(name==='go-today'){selected=today;month=today.slice(0,7);render();return;}
+ if(name==='prev-week'||name==='next-week'){const week=weekFor(state,today,streakWeek||today),next=shiftDay(week[0].key,name==='prev-week'?-7:7);if(validDay(next)&&next<=today){streakWeek=weekFor(state,today,next).some(day=>day.isToday)?null:next;render();}return;}
+ if(name==='current-week'){streakWeek=null;render();return;}
  if(name==='prev-month'||name==='next-month'){const [y,m]=month.split('-').map(Number),next=dayKey(new Date(y,m-1+(name==='prev-month'?-1:1),1,12)).slice(0,7);if(validDay(next+'-01')){month=next;render();}return;}
  if(name==='open-day'){tab='today';render();return;}
  if(name==='export')return exportBackup();if(name==='import')return $('#backup-file').click();
@@ -153,9 +160,9 @@ navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type=
 let hadController=!!navigator.serviceWorker?.controller;
 navigator.serviceWorker?.addEventListener('controllerchange',()=>{if(hadController)location.reload();else{hadController=true;refreshOfflineStatus();}});
 window.addEventListener('online',()=>{if(settingsDialog.open)renderSettings();pushClient.scheduleSync();});window.addEventListener('offline',()=>{if(settingsDialog.open)renderSettings();});
-function navigationView(){return {tab,selected,month,plans:plans.getView(),dialogs:[...document.querySelectorAll('dialog[open]')].map(box=>box.id)};}
+function navigationView(){return {tab,selected,month,streakWeek,plans:plans.getView(),dialogs:[...document.querySelectorAll('dialog[open]')].map(box=>box.id)};}
 function restoreNavigation(view){
- tab=view.tab;selected=view.selected;month=view.month;plans.setView(view.plans);
+ tab=view.tab;selected=view.selected;month=view.month;streakWeek=view.streakWeek??null;plans.setView(view.plans);
  for(const box of document.querySelectorAll('dialog[open]'))if(!view.dialogs.includes(box.id)){
   if(box.id==='confirm-dialog')$('#confirm-cancel').click();else box.close();
  }
