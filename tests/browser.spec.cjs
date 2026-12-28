@@ -266,3 +266,30 @@ test('plan color persists after edits and reloads, including a custom picker wit
  await nav(page,'오늘');await page.reload();
  await expect(row).toHaveAttribute('style',/--plan-color:#db2777/);
 });
+
+test('missed plan dates are visible in history and earlier streak weeks and update after correction',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-29T03:00:00Z')});await page.setViewportSize({width:320,height:740});await ready(page);
+ await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
+ await page.locator('[name="plan-title"]').fill('미완료 확인 계획');await page.locator('[name="plan-start"]').fill('2026-12-25');await page.locator('[name="plan-end"]').fill('2026-12-27');
+ await page.getByRole('button',{name:'2026-12-26 포함됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('#plan-dialog')).not.toBeVisible();
+ await nav(page,'기록');await expect(page.locator('[data-day="2026-12-25"]')).toHaveClass(/\bmissed\b/);await expect(page.locator('[data-day="2026-12-26"]')).toHaveClass(/\brest\b/);await expect(page.locator('[data-day="2026-12-28"]')).toHaveClass(/\bmissed\b/);await expect(page.locator('[data-day="2026-12-29"]')).toHaveClass(/\bpending\b/);
+ await page.locator('[data-day="2026-12-25"]').click();await expect(page.locator('.record-summary')).toContainText('1개 미완료');await expect(page.locator('.history-row')).toContainText('미완료 확인 계획');await expect(page.locator('.history-status')).toHaveText('미완료');
+ await nav(page,'연속');await expect(page.locator('[data-streak-day="2026-12-28"] .week-circle')).toHaveText('×');await page.getByRole('button',{name:'이전 주',exact:true}).click();
+ await expect(page.locator('[data-streak-day="2026-12-25"] .week-circle')).toHaveText('×');await expect(page.locator('[data-streak-day="2026-12-26"]')).toHaveClass(/\brest\b/);
+ await page.locator('[data-streak-day="2026-12-25"]').click();await page.getByRole('button',{name:'미완료 확인 계획',exact:true}).click();
+ await nav(page,'기록');await expect(page.locator('[data-day="2026-12-25"]')).toHaveClass(/\bcomplete\b/);await expect(page.locator('.history-status')).toHaveText('완료');
+ await nav(page,'연속');await expect(page.locator('[data-streak-day="2026-12-25"] .week-circle')).toHaveText('✓');await page.getByRole('button',{name:'이번 주로',exact:true}).click();await expect(page.locator('[data-streak-day="2026-12-29"]')).toHaveClass(/\bpending\b/);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('history uses increasing blue intensity for partial and complete checklists',async({page})=>{
+ await page.clock.install({time:new Date('2026-12-29T03:00:00Z')});await page.setViewportSize({width:320,height:740});await ready(page);
+ for(const title of ['체크 A','체크 B','체크 C','체크 D'])await add(page,title);
+ const date=page.locator('[data-day="2026-12-29"]');
+ for(const [i,level,color] of [[0,'open','rgb(255, 255, 255)'],[1,'low','rgb(219, 234, 254)'],[2,'medium','rgb(147, 197, 253)'],[3,'high','rgb(96, 165, 250)'],[4,'full','rgb(37, 99, 235)']]){
+  if(i){await nav(page,'오늘');await page.getByRole('button',{name:`체크 ${'ABCD'[i-1]}`,exact:true}).click();}
+  await nav(page,'기록');await expect(date).toHaveClass(new RegExp(`heat-${level}\\b`));await expect(date).toHaveCSS('background-color',color);
+ }
+ await expect(page.locator('.record-summary')).toContainText('100%');await expect(page.locator('[data-day="2026-12-28"]')).toHaveClass(/heat-rest/);await expect(page.locator('[data-day="2026-12-30"]')).toHaveClass(/heat-future/);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
