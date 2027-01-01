@@ -133,10 +133,10 @@ test('denied notification permission shows recovery instructions without pretend
 test('period plan excludes dates, tracks progress, and shares completion with today',async({page})=>{
  await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});await ready(page);await nav(page,'계획');
  await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
- await page.locator('[name="plan-title"]').fill('수학 계획');await page.locator('[name="plan-start"]').fill('2026-12-25');await page.locator('[name="plan-end"]').fill('2026-12-29');
+ await page.locator('[name="plan-title"]').fill('수학 계획');await page.locator('[name="plan-start"]').fill('2026-12-25');await page.locator('[name="plan-days"]').fill('4');
  await page.getByRole('radio',{name:'보라',exact:true}).check();
  await page.getByRole('button',{name:'2026-12-26 포함됨',exact:true}).click();
- await expect(page.locator('#plan-date-summary')).toHaveText('4일 분량 · 기준 기간에서 1일 제외 · 미완료 시 종료일 자동 연장');
+ await expect(page.locator('#plan-date-summary')).toHaveText('4일 수행 · 예상 종료일 2026.12.30');
  await page.getByRole('button',{name:'계획 저장',exact:true}).click();
  await expect(page.locator('#plan-dialog')).not.toBeVisible();
  await expect(page.locator('.plan-detail h1')).toHaveText('수학 계획');
@@ -158,7 +158,7 @@ test('period plan excludes dates, tracks progress, and shares completion with to
 test('daily plans use Korean labels, support no end date, backup, edit, and offline use',async({page,context})=>{
  await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});await ready(page);await nav(page,'계획');
  await page.getByRole('button',{name:'일일 0',exact:true}).click();await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
- await page.locator('[name="plan-title"]').fill('매일 독서');await expect(page.locator('[name="plan-kind"]')).toHaveValue('daily');await expect(page.locator('#plan-end-label')).not.toBeVisible();
+ await page.locator('[name="plan-title"]').fill('매일 독서');await expect(page.locator('[name="plan-kind"]')).toHaveValue('daily');await expect(page.locator('#plan-days-label')).not.toBeVisible();
  await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('.plan-period')).toContainText('일일');
  await page.getByRole('button',{name:'2026-12-27 오늘 할 일',exact:true}).click();await expect(page.getByRole('progressbar',{name:'계획 진행도',exact:true})).toHaveAttribute('aria-valuenow','100');
  await page.getByRole('button',{name:'수정',exact:true}).click();await page.locator('[name="plan-title"]').fill('매일 책 읽기');await page.getByRole('button',{name:'계획 저장',exact:true}).click();
@@ -167,9 +167,9 @@ test('daily plans use Korean labels, support no end date, backup, edit, and offl
  await page.evaluate(()=>navigator.serviceWorker.ready);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);await context.setOffline(true);await page.reload();await nav(page,'계획');await page.getByRole('button',{name:'일일 1',exact:true}).click();await expect(page.locator('.plan-card')).toContainText('매일 책 읽기');await context.setOffline(false);
 });
 
-test('plan editor rejects an empty schedule and fits narrow screens',async({page})=>{
+test('one-day plan skips a rest day and fits narrow screens',async({page})=>{
  await page.clock.install({time:new Date('2026-12-27T03:00:00Z')});await page.setViewportSize({width:320,height:740});await ready(page);await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
- await page.locator('[name="plan-title"]').fill('<img src=x onerror=alert(1)>');await page.locator('[name="plan-end"]').fill('2026-12-27');await page.getByRole('button',{name:'2026-12-27 포함됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('#plan-form-error')).toContainText('하루 이상');
+ await page.locator('[name="plan-title"]').fill('<img src=x onerror=alert(1)>');await page.locator('[name="plan-days"]').fill('1');await page.getByRole('button',{name:'2026-12-27 포함됨',exact:true}).click();await expect(page.locator('#plan-date-summary')).toHaveText('1일 수행 · 예상 종료일 2026.12.28');
  expect(await page.locator('#plan-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
  await page.getByRole('button',{name:'2026-12-27 제외됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('.plan-detail h1')).toHaveText('<img src=x onerror=alert(1)>');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
@@ -203,7 +203,7 @@ test('home-screen edge swipe returns to previous screen and cancels editors safe
 test('period workload stays fixed while missed days move the end, including after the original end and offline',async({page,context})=>{
  await page.clock.install({time:new Date('2026-12-28T03:00:00Z')});
  await ready(page);await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
- await page.locator('[name="plan-title"]').fill('자동 연장 수학');await page.locator('[name="plan-end"]').fill('2026-12-30');
+ await page.locator('[name="plan-title"]').fill('자동 연장 수학');await page.locator('[name="plan-days"]').fill('3');
  await page.getByRole('button',{name:'계획 저장',exact:true}).click();
  await expect(page.locator('.plan-period')).toContainText('2026.12.30');
  await page.clock.fastForward(24*60*60*1000);
@@ -270,7 +270,7 @@ test('plan color persists after edits and reloads, including a custom picker wit
 test('missed plan dates are visible in history and earlier streak weeks and update after correction',async({page})=>{
  await page.clock.install({time:new Date('2026-12-29T03:00:00Z')});await page.setViewportSize({width:320,height:740});await ready(page);
  await nav(page,'계획');await page.getByRole('button',{name:'계획 추가',exact:false}).first().click();
- await page.locator('[name="plan-title"]').fill('미완료 확인 계획');await page.locator('[name="plan-start"]').fill('2026-12-25');await page.locator('[name="plan-end"]').fill('2026-12-27');
+ await page.locator('[name="plan-title"]').fill('미완료 확인 계획');await page.locator('[name="plan-start"]').fill('2026-12-25');await page.locator('[name="plan-days"]').fill('2');
  await page.getByRole('button',{name:'2026-12-26 포함됨',exact:true}).click();await page.getByRole('button',{name:'계획 저장',exact:true}).click();await expect(page.locator('#plan-dialog')).not.toBeVisible();
  await nav(page,'기록');await expect(page.locator('[data-day="2026-12-25"]')).toHaveClass(/\bmissed\b/);await expect(page.locator('[data-day="2026-12-26"]')).toHaveClass(/\brest\b/);await expect(page.locator('[data-day="2026-12-28"]')).toHaveClass(/\bmissed\b/);await expect(page.locator('[data-day="2026-12-29"]')).toHaveClass(/\bpending\b/);
  await page.locator('[data-day="2026-12-25"]').click();await expect(page.locator('.record-summary')).toContainText('1개 미완료');await expect(page.locator('.history-row')).toContainText('미완료 확인 계획');await expect(page.locator('.history-status')).toHaveText('미완료');

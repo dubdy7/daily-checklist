@@ -10,10 +10,20 @@ function shiftDay(key,n) { const d=parseDay(key); d.setDate(d.getDate()+n); retu
 function freshState() { return {schema:SCHEMA,tasks:[],records:{},settings:{largeText:false},lastBackup:null,updatedAt:new Date().toISOString()}; }
 function versionAt(task,key) { let result; for (const v of task.versions) if(v.from<=key) result=v; return result; }
 function occurs(v,key) { if(!v || !v.active) return false; if(v.plan&&(key<v.plan.start||(v.plan.end&&key>v.plan.end)||v.plan.excluded.includes(key)))return false; const w=parseDay(key).getDay(); return v.repeat==='period' || v.repeat==='daily' || (v.repeat==='weekdays' && w>=1 && w<=5) || (v.repeat==='custom' && v.days.includes(w)) || (v.repeat==='once' && v.date===key); }
-// The stored end remains the baseline workload; the forecast is derived from
-// actual completion records so reopening the app never extends it twice.
+// Return the Nth scheduled day, skipping rest dates. The goal stays fixed.
+function periodEnd(start,targetDays,excluded=[]){
+ if(!validDay(start)||!Number.isSafeInteger(targetDays)||targetDays<1||targetDays>75000)return null;
+ const rest=new Set(excluded);
+ for(let key=start;validDay(key);key=shiftDay(key,1)){
+  if(!rest.has(key)&&!--targetDays)return key;
+ }
+ return null;
+}
+// Old plans infer workload from dated revisions. New plans store it explicitly.
 function versionIndex(task,key){let index=-1;task.versions.forEach((v,i)=>{if(v.from<=key)index=i;});return index;}
 function baselineDays(task,index){
+ const target=task.versions[index]?.plan?.targetDays;
+ if(Number.isSafeInteger(target))return target;
  let total=0;
  for(let i=0;i<=index;i++){
   const v=task.versions[i];if(!v.active||!v.plan)continue;
@@ -74,8 +84,9 @@ function validateState(input) {
    if(v.plan!==undefined){
     const p=v.plan;
     if(!p||!['period','daily'].includes(p.kind)||!validDay(p.start)||!(p.end===null||validDay(p.end))||(p.kind==='period'?(!p.end||p.end<p.start||v.repeat!=='period'):(p.end!==null||v.repeat!=='daily'))||typeof p.color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(p.color)||!Array.isArray(p.excluded)||p.excluded.length>75000||p.excluded.some(d=>!validDay(d)||d<p.start||(p.end&&d>p.end&&!p.rollover))||new Set(p.excluded).size!==p.excluded.length)fail();
+    if(p.targetDays!==undefined&&(p.kind!=='period'||!p.rollover||!Number.isSafeInteger(p.targetDays)||p.targetDays<1||p.targetDays>75000||periodEnd(p.start,p.targetDays,p.excluded)!==p.end))fail();
     if(p.rollover!==undefined&&(typeof p.rollover!=='boolean'||p.rollover&&p.kind!=='period'))fail();
-    plan={...(p.rollover?{rollover:true}:{}),kind:p.kind,start:p.start,end:p.end,color:p.color.toLowerCase(),excluded:[...p.excluded].sort()};
+    plan={...(p.rollover?{rollover:true}:{}),...(p.targetDays!==undefined?{targetDays:p.targetDays}:{}),kind:p.kind,start:p.start,end:p.end,color:p.color.toLowerCase(),excluded:[...p.excluded].sort()};
    }
    if(v.repeat==='period'&&!plan)fail();
    last=v.from;return {...(plan?{plan}:{}),from:v.from,title:v.title.trim(),category:v.category,active:v.active,repeat:v.repeat,days:[...v.days],date:v.repeat==='once'?v.date:null};
@@ -197,7 +208,7 @@ function pushMessage(state,payload,key=dayKey()){
 }
 
 /* Change VERSION whenever any shipped asset changes. Cache only this app's files. */
-const VERSION='1.8.4';
+const VERSION='1.9.0';
 const PREFIX='haru-daily-checklist-'+new URL(self.registration.scope).pathname+'-';
 const CACHE=PREFIX+VERSION;
 const FILES=['./','./index.html','./style.css','./app.js','./plans-ui.js','./navigation.js','./core.js','./storage.js','./migrations.js','./push-client.js','./push-plan.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
